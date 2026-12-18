@@ -14,6 +14,7 @@ import { sky } from './look.ts'
 import { Player } from './player.ts'
 import { Sfx } from './sfx.ts'
 import { buildWorld, DOOR_Z, FIRE } from './world.ts'
+import { WEAPONS, type Weapon } from './weapons.ts'
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -38,7 +39,7 @@ const loader = new GLTFLoader(manager)
 const load = (u: string) => loader.loadAsync(u)
 
 const SAVE_KEY = 'hero3d-save'
-const save: { slimeDead?: boolean } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
+const save: { slimeDead?: boolean; weapon?: Weapon['id'] } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
 const writeSave = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save))
 
 type Zone = 'camp' | 'arena'
@@ -49,9 +50,11 @@ async function start() {
   const [knight, ...props] = await Promise.all([load('models/Knight.glb'), ...MODELS.map(m => load(`models/dungeon/${m}.glb`))])
   const models: Record<string, GLTF> = Object.fromEntries(MODELS.map((m, i) => [m, props[i]]))
   const world = buildWorld(models), arena = buildArena(); scene.add(world.root, arena.root)
-  const hero = new Player(knight); scene.add(hero.root, hero.blob)
+  const hero = new Player(knight); scene.add(hero.root, hero.blob); hero.setWeapon(WEAPONS[save.weapon ?? 'swordShield'] ?? WEAPONS.swordShield)
   const boss = new KingSlime(hero); boss.dead = !!save.slimeDead; boss.reset(); arena.root.add(boss.root, boss.fx)
   const hud = new Hud(BOSS_NAME), sfx = new Sfx()
+  // สลับอาวุธที่หน้าต่างอุปกรณ์ข้างกองไฟ จำไว้ในเซฟ
+  hud.onPickWeapon = w => { hero.setWeapon(w); save.weapon = w.id; writeSave(); sfx.play('guard') }
   for (const ev of ['keydown', 'pointerdown', 'gamepadconnected']) addEventListener(ev, () => sfx.unlock())
   hero.onSfx = (n, pitch) => sfx.play(n, { pos: hero.root.position, pitch })
   boss.onSfx = (n, at, vol, pitch) => sfx.play(n, { pos: at, vol, pitch })

@@ -184,28 +184,29 @@ export class KingSlime {
 
   // ---------- ผู้เล่นฟันบอสหรือร่างแยก ----------
   private checkPlayerHits() {
-    const h = this.hero, p = h.root.position, f = h.facing, reach = 2.1
+    const h = this.hero, p = h.root.position, f = h.facing, reach = h.reach, arc = h.arc
     this.checkBash()
     if (!h.swinging || h.swingId === this.lastSwing) return
-    const inArc = (x: number, z: number, r: number) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); if (d - r > reach) return false; if (d < r + .3) return true; let a = Math.atan2(dx, dz) - f; a = Math.atan2(Math.sin(a), Math.cos(a)); return Math.abs(a) < 1.6 }
+    const inArc = (x: number, z: number, r: number) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); if (d - r > reach) return false; if (d < r + .3) return true; let a = Math.atan2(dx, dz) - f; a = Math.atan2(Math.sin(a), Math.cos(a)); return Math.abs(a) < arc }
     let hit = false
     if (this.active && !this.dead && !this.airborne && this.hp > 0 && inArc(this.pos.x, this.pos.z, this.hitR)) { this.damage(h.swingDamage); hit = true }
     for (const m of [...this.minis]) if (m.state === 'crawl' && inArc(m.g.position.x, m.g.position.z, .55)) { m.hp -= h.swingDamage; hit = true; if (m.hp <= 0) this.popMini(m); else this.sfx('squish', m.g.position, .6) }
     if (hit) { this.lastSwing = h.swingId; this.onHit() }
   }
-  // E พุ่งกระแทกโล่: โดนครั้งเดียวต่อการพุ่ง
+  // การพุ่งของผู้เล่น (โล่กระแทก / แทงพุ่ง): แต่ละเป้าโดนครั้งเดียวต่อการพุ่ง
+  private dashHits = new Set<object>()
   private checkBash() {
-    const h = this.hero, p = h.root.position
-    if (h.bashing && h.bashId !== this.lastBash) {
-      const near = (x: number, z: number, r: number) => Math.hypot(x - p.x, z - p.z) < r + .9
-      let got = false
-      if (this.active && !this.dead && !this.airborne && this.hp > 0 && near(this.pos.x, this.pos.z, this.hitR)) {
-        got = true; this.damage(SS.bashDmg); this.sfx('bash')
-        if (this.moving && !this.rage && this.hp > 0) this.stagger()
-      }
-      for (const m of [...this.minis]) if (m.state === 'crawl' && near(m.g.position.x, m.g.position.z, .55)) { got = true; m.hp -= SS.bashDmg; if (m.hp <= 0) this.popMini(m) }
-      if (got) { this.lastBash = h.bashId; h.bashHit(); this.onHit() }
+    const h = this.hero, p = h.root.position, D = h.dash
+    if (!h.bashing) return
+    if (h.bashId !== this.lastBash) { this.lastBash = h.bashId; this.dashHits.clear() }
+    const near = (x: number, z: number, r: number) => Math.hypot(x - p.x, z - p.z) < r + .9
+    let got = false
+    if (!this.dashHits.has(this) && this.active && !this.dead && !this.airborne && this.hp > 0 && near(this.pos.x, this.pos.z, this.hitR)) {
+      this.dashHits.add(this); got = true; this.damage(D.dmg); this.sfx('bash')
+      if (D.stagger && this.moving && !this.rage && this.hp > 0) this.stagger()
     }
+    for (const m of [...this.minis]) if (!this.dashHits.has(m) && m.state === 'crawl' && near(m.g.position.x, m.g.position.z, .55)) { this.dashHits.add(m); got = true; m.hp -= D.dmg; if (m.hp <= 0) this.popMini(m) }
+    if (got) { h.bashHit(); this.onHit() }
   }
   /** R กระโดดฟาดพื้นของผู้เล่น: ดาเมจบอสในวง ร่างแยกในวงแตกหมด */
   playerSlam(at: THREE.Vector3) {

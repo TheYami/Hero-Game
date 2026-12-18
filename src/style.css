@@ -45,7 +45,7 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #banner.win { color: #ffe2a0; background: linear-gradient(transparent 40%, #0008 45%, #0008 55%, transparent 60%); text-shadow: 0 0 24px #ffb03c99 }
 
 /* แถบสกิล Q E R ของอาวุธ */
-#skills { position: absolute; right: 24px; bottom: calc(7% + 52px); display: flex; gap: 10px }
+#skills { position: absolute; right: 24px; bottom: calc(7% + 52px); display: flex; gap: 10px; transition: opacity .3s }
 .sk { position: relative; width: 58px; height: 58px; border-radius: 14px; background: #120c2add; border: 2px solid #ffcf7a99; display: grid; place-items: center; color: #ffe2a0; box-shadow: 0 4px 12px #0008; overflow: hidden }
 .sk svg { width: 34px; height: 34px }
 .sk kbd { position: absolute; left: 4px; top: 2px; font: 700 12px 'Mali', sans-serif; color: #fff8e8; text-shadow: 0 1px 2px #000 }
@@ -61,7 +61,13 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #gear.on { opacity: 1; transform: translate(0, -50%) }
 #gear h2 { font-size: 22px; color: #ffe2a0; margin-bottom: 12px }
 #gear h3 { font-size: 15px; color: #ffcf7acc; margin: 16px 0 8px; letter-spacing: .05em }
-#gear .wp { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: #ffffff0d }
+#gear { pointer-events: auto }
+#gear:not(.on) { pointer-events: none }
+#gear .wps { display: grid; gap: 8px }
+#gear .wp { position: relative; display: flex; gap: 12px; align-items: center; width: 100%; padding: 10px 12px; border-radius: 12px; background: #ffffff0d; border: 2px solid transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .15s, border-color .15s }
+#gear .wp:hover { background: #ffffff1c }
+#gear .wp.on { border-color: #ffcf7a; background: #ffcf7a1f; cursor: default }
+#gear .wp i { position: absolute; right: 10px; top: 8px; font-style: normal; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: #ffcf7a; color: #2a1408; font-weight: 700 }
 #gear .wp svg { width: 40px; height: 40px; color: #ffe2a0; flex: none }
 #gear .wp b { display: block; font-size: 18px }
 #gear .wp small { color: #fff8e8aa; font-size: 13px }

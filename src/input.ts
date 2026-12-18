@@ -36,6 +36,8 @@ export function pollPad() {
 }
 /** กดภายในช่วงเวลาที่ผ่านมาไหม (ใช้แล้วหาย) */
 export function take(a: Act, ms = 180) { const t = pressed.get(a); if (t === undefined) return false; pressed.delete(a); return performance.now() - t <= ms }
+/** ปุ่มของการกระทำนี้ยังกดค้างอยู่ไหม */
+export function held(a: Act) { for (const c of down) if (KEYS[c] === a) return true; return padPrev.some((v, i) => v && PAD[i] === a) }
 /** กดไปแล้วภายในช่วงเวลา (ไม่ลบออก) */
 export function peek(a: Act, ms = 180) { const t = pressed.get(a); return t !== undefined && performance.now() - t <= ms }
 export function moveVec() {

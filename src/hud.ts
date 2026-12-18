@@ -1,7 +1,7 @@
 // แถบเลือด สตามินา ยา แถบบอส ป้ายข้อความ จอมืด และเป้าล็อก
 import type * as THREE from 'three'
 import { STATS, type Player } from './player.ts'
-import { SKILL_SVG, type SkillKey } from './weapons.ts'
+import { SKILL_SVG, WEAPONS, type SkillKey, type Weapon } from './weapons.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
 interface BossView { hp: number; maxHp: number; rage: number }
@@ -11,6 +11,8 @@ export class Hud {
   private slow = $('#slow'); private bossBox = $('#boss'); private bossHp = $('#boss i'); private bossLag = $('#boss b')
   private promptEl = $('#prompt'); private bannerEl = $('#banner'); private fadeEl = $('#fade'); private ret = $('#reticle')
   private lag = 1; private bLag = 1; private promptKey = ''
+  /** กดเลือกอาวุธในหน้าต่างอุปกรณ์ */
+  onPickWeapon: (w: Weapon) => void = () => {}
   private skills = $('#skills'); private gearEl = $('#gear'); private skillWeapon = ''; private wasReady: Record<string, boolean> = {}
   constructor(bossName: string) { $('#boss span').textContent = bossName }
   update(dt: number, h: Player, boss: BossView | null) {
@@ -31,24 +33,27 @@ export class Hud {
     for (const k of keys) {
       const el = this.skills.querySelector<HTMLElement>(`[data-k="${k}"]`)!, left = h.cd[k], max = h.weapon.skills[k].cd, ready = left <= 0
       el.style.setProperty('--p', String(ready ? 0 : left / max)); el.querySelector('span')!.textContent = ready ? '' : String(Math.ceil(left))
-      el.classList.toggle('wait', !ready); el.classList.toggle('on', k === 'q' && h.guardT > 0)
+      el.classList.toggle('wait', !ready); el.classList.toggle('on', h.activeSkill === k)
       if (ready && this.wasReady[k] === false) { el.classList.remove('ready'); void el.offsetWidth; el.classList.add('ready') }
       this.wasReady[k] = ready
     }
   }
   /** หน้าต่างอุปกรณ์และสถานะ (เปิดตอนนั่งพักที่กองไฟ) */
   gear(h: Player | null) {
+    this.skills.style.opacity = h ? '0' : ''
     if (!h) { this.gearEl.classList.remove('on'); return }
     const w = h.weapon, keys: SkillKey[] = ['q', 'e', 'r']
     this.gearEl.innerHTML = `<h2>อุปกรณ์</h2>
-      <div class="wp">${SKILL_SVG.guard}<div><b>${w.name}</b><small>${w.text}</small></div></div>
+      <div class="wps">${Object.values(WEAPONS).map(x => `<button class="wp${x.id === w.id ? ' on' : ''}" data-w="${x.id}">${SKILL_SVG[x.icon]}<div><b>${x.name}</b><small>${x.text}</small></div>${x.id === w.id ? '<i>สวมอยู่</i>' : ''}</button>`).join('')}</div>
       <h3>สกิล</h3>
       ${keys.map(k => { const s = w.skills[k]; return `<div class="skl"><kbd>${k.toUpperCase()}</kbd><b>${s.name}</b><em>คูลดาวน์ ${s.cd} วิ</em><small>${s.text}</small></div>` }).join('')}
       <h3>สถานะ</h3>
       <dl><dt>พลังชีวิต</dt><dd>${STATS.hp}</dd><dt>ความอึด</dt><dd>${STATS.st}</dd>
-      <dt>ดาเมจฟัน 3 จังหวะ</dt><dd>${STATS.combo.join(' · ')}</dd>
+      <dt>ดาเมจฟัน ${w.combo.length} จังหวะ</dt><dd>${w.combo.map(c => c.dmg).join(' · ')}</dd>
+      <dt>ระยะดาบ</dt><dd>${w.reach}</dd><dt>สตามินาต่อการฟัน</dt><dd>${w.stAttack}</dd>
       <dt>ยาฟื้นฟู</dt><dd>${STATS.flasks} ขวด (+${STATS.flaskHeal})</dd>
       <dt>กลิ้งหลบอมตะ</dt><dd>${STATS.rollInvuln} วิ</dd></dl>`
+    for (const b of this.gearEl.querySelectorAll<HTMLButtonElement>('[data-w]')) b.onclick = () => { const x = WEAPONS[b.dataset.w as Weapon['id']]; if (x.id !== h.weapon.id) { this.onPickWeapon(x); this.gear(h) } }
     this.gearEl.classList.add('on')
   }
   prompt(key: string, html: string) { if (key === this.promptKey) return; this.promptKey = key; if (key) this.promptEl.innerHTML = html; this.promptEl.classList.toggle('on', !!key) }
