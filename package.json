@@ -1,0 +1,22 @@
+{
+  "name": "hero",
+  "version": "0.1.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite --port 5199",
+    "build": "tsc && vite build"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/mali": "^5.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  },
+  "type": "module"
+}

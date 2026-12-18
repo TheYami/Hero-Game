@@ -1,0 +1,183 @@
+import './style.css'
+import * as THREE from 'three'
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { ARENA_SPAWN, buildArena, GATE } from './arena.ts'
+import { BOSS_NAME, KingSlime } from './boss.ts'
+import { Hud } from './hud.ts'
+import { bindInput, camKeys, look, pollPad, take } from './input.ts'
+import { planets } from './island.ts'
+import { sky } from './look.ts'
+import { Player } from './player.ts'
+import { Sfx } from './sfx.ts'
+import { buildWorld, DOOR_Z, FIRE } from './world.ts'
+
+const canvas = document.getElementById('view') as HTMLCanvasElement
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap
+const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x1a1240, .006)
+const camera = new THREE.PerspectiveCamera(50, 1, .1, 1200)
+const composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera))
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .55, .5, .82); composer.addPass(bloom); composer.addPass(new OutputPass())
+
+// แสงหลัก: ดวงดาวสีฟ้าเย็น ตัดกับไฟอุ่นจากกองไฟ
+scene.add(new THREE.HemisphereLight(0x7f8fe0, 0x2a1840, .55))
+const star = new THREE.DirectionalLight(0xb8c8ff, .9); star.position.set(-14, 26, 10); star.castShadow = true
+star.shadow.mapSize.set(2048, 2048); Object.assign(star.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 }); star.shadow.bias = -.0005; star.shadow.normalBias = .03
+scene.add(star)
+const heavens = sky(); scene.add(heavens.group, planets())
+
+const MODELS = ['wall', 'wall_doorway', 'wall_broken', 'wall_half', 'pillar_decorated', 'column', 'torch_mounted', 'banner_patternA_red', 'floor_tile_large', 'floor_tile_small_broken_A', 'floor_tile_small_weeds_A', 'barrel_small', 'chest']
+const bar = document.getElementById('loading')!
+const manager = new THREE.LoadingManager(); manager.onProgress = (_, a, b) => bar.style.setProperty('--p', String(a / b))
+const loader = new GLTFLoader(manager)
+const load = (u: string) => loader.loadAsync(u)
+
+const SAVE_KEY = 'hero3d-save'
+const save: { slimeDead?: boolean } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
+const writeSave = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save))
+
+type Zone = 'camp' | 'arena'
+const CAMP_START = new THREE.Vector3(1.5, 0, 3.1), CAMP_FACE = Math.atan2(-1.5, -3.1)
+const DOOR_FRONT = new THREE.Vector3(0, 0, DOOR_Z + 2), FIRE_SIDE = new THREE.Vector3(0, 0, 2)
+
+async function start() {
+  const [knight, ...props] = await Promise.all([load('models/Knight.glb'), ...MODELS.map(m => load(`models/dungeon/${m}.glb`))])
+  const models: Record<string, GLTF> = Object.fromEntries(MODELS.map((m, i) => [m, props[i]]))
+  const world = buildWorld(models), arena = buildArena(); scene.add(world.root, arena.root)
+  const hero = new Player(knight); scene.add(hero.root, hero.blob)
+  const boss = new KingSlime(hero); boss.dead = !!save.slimeDead; boss.reset(); arena.root.add(boss.root, boss.fx)
+  const hud = new Hud(BOSS_NAME), sfx = new Sfx()
+  for (const ev of ['keydown', 'pointerdown', 'gamepadconnected']) addEventListener(ev, () => sfx.unlock())
+  hero.onSfx = (n, pitch) => sfx.play(n, { pos: hero.root.position, pitch })
+  boss.onSfx = (n, at, vol, pitch) => sfx.play(n, { pos: at, vol, pitch })
+  hero.place(CAMP_START, CAMP_FACE)
+  bindInput(canvas)
+
+  // กล้องตามหลังแบบเกมแพลตฟอร์ม 3D: หมุนรอบตัวละคร ระยะซูมได้ ค่อย ๆ ไล่ตาม
+  const cam = { yaw: .42, pitch: .38, dist: 8.5, zoom: 0, steep: 0, target: CAMP_START.clone().setY(1.1), shake: 0 }
+  const snapCam = () => { const cp = Math.cos(cam.pitch); camera.position.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp).multiplyScalar(cam.dist).add(cam.target); camera.lookAt(cam.target) }
+  snapCam()
+  const title = document.getElementById('title')!
+  let zone: Zone = 'camp', started = false, rested = false, locked = false, busy = false, deathT = -1
+  boss.onShake = v => { cam.shake = Math.max(cam.shake, v) }
+  // ฟันโดน: หยุดจังหวะสั้น ๆ กับกล้องสะเทือนนิด ให้รู้ว่าโดนจริง
+  let hitstop = 0
+  boss.onHit = () => { hitstop = .07; cam.shake = Math.max(cam.shake, .18) }
+  hero.targets = () => zone === 'arena' ? boss.targets() : []
+  boss.onDefeat = () => { save.slimeDead = true; writeSave(); locked = false; hud.banner('ปราบราชาสไลม์ได้แล้ว', 'win'); setTimeout(() => sfx.play('victory'), 600) }
+
+  const setZone = (z: Zone) => {
+    zone = z; world.root.visible = z === 'camp'; arena.root.visible = z === 'arena'; locked = false
+    scene.fog = new THREE.FogExp2(z === 'arena' ? 0x1c1a40 : 0x1a1240, .006)
+  }
+  setZone('camp')
+  /** ย้ายที่แบบจอมืด */
+  const travel = async (z: Zone, at: THREE.Vector3, face: number, before?: () => void) => {
+    if (busy) return; busy = true; sfx.play('travel')
+    await hud.fade(true); before?.(); setZone(z); hero.place(at, face); cam.yaw = face + Math.PI; cam.target.copy(at).setY(1.1); snapCam()
+    await hud.fade(false); busy = false
+  }
+
+  const clock = new THREE.Clock(); let t = 0
+  const resize = () => { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); bloom.resolution.set(w, h); camera.aspect = w / h; camera.updateProjectionMatrix() }
+  addEventListener('resize', resize); resize()
+  bar.classList.add('done')
+
+  const frame = (dt: number) => {
+    t += dt
+    pollPad(); const ck = camKeys()
+    // หมุนกล้องเอง: คลิกขวาค้างลาก · ลูกศร · ก้านขวาจอย
+    if (!locked) cam.yaw -= look.dx * .005 + ck.x * 2.4 * dt
+    cam.pitch = THREE.MathUtils.clamp(cam.pitch + look.dy * .004 + ck.y * 1.4 * dt, -.1, 1.2); look.dx = look.dy = 0
+    cam.zoom = THREE.MathUtils.clamp(cam.zoom + look.zoom * .8, -4, 6); look.zoom = 0
+    const wdt = hitstop > 0 ? dt * .08 : dt; hitstop -= dt
+
+    // ล็อกเป้าบอส: กล้องหมุนให้บอสอยู่ตรงหน้า ฟันกับกลิ้งหันเข้าหาบอส
+    const p = hero.root.position, canLock = zone === 'arena' && boss.active && !boss.dead
+    if (take('lock')) { locked = !locked && canLock && p.distanceTo(boss.pos) < 32; if (locked) sfx.play('lock') }
+    if (!canLock) locked = false
+    // ระหว่างสู้บอส กล้องค่อย ๆ หมุนไปอยู่หลังเรามองไปทางบอสเอง (หยุดช่วยชั่วคราวเมื่อหมุนกล้องเอง)
+    const fight = zone === 'arena' && boss.active && !boss.dead && !hero.dead, manual = performance.now() - look.manual < 1500
+    if (locked || (fight && !manual)) {
+      const best = Math.atan2(p.x - boss.pos.x, p.z - boss.pos.z)
+      let d = best - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d))
+      const near = Math.hypot(p.x - boss.pos.x, p.z - boss.pos.z) < boss.hitR + 1.2
+      cam.yaw += d * Math.min(1, (locked ? 6 : near ? .8 : 2) * dt)
+      if (!manual) cam.pitch += (.5 - cam.pitch) * Math.min(1, 1.5 * dt)
+    }
+
+    hero.update(wdt, cam.yaw, zone === 'arena' ? arena.col : world.col, locked ? boss.focus : undefined)
+    if (!started && (p.distanceTo(CAMP_START) > .4 || hero.sitting)) { started = true; title.classList.add('gone') }
+
+    // ---------- จุดโต้ตอบ ----------
+    let prompt: [string, string] = ['', '']
+    if (zone === 'camp' && !busy && !hero.dead) {
+      const nearFire = Math.hypot(p.x - FIRE.x, p.z - FIRE.z) < 2.4, nearDoor = Math.abs(p.x) < 1.8 && p.z < DOOR_Z + 2.4
+      if (hero.sitting) prompt = ['sit', rested ? 'พักแล้ว' : '…']
+      else if (nearFire) prompt = ['fire', '<kbd>E</kbd>นั่งพักข้างกองไฟ']
+      else if (nearDoor) prompt = ['door', '<kbd>E</kbd>เข้าห้องบอส']
+      if (nearFire && !hero.sitting && take('use')) hero.sit(FIRE, () => { rested = true; hero.refill(); if (!boss.dead) boss.reset() })
+      else if (nearDoor && hero.state === 'move' && take('use')) travel('arena', ARENA_SPAWN, Math.PI)
+      if (!hero.sitting) rested = false
+    }
+    if (zone === 'arena' && !busy && !hero.dead) {
+      if (!boss.active && !boss.dead && p.z < ARENA_SPAWN.z - 3) boss.start() // เดินเข้าลาน บอสตกลงมา
+      const nearGate = Math.hypot(p.x - GATE.x, p.z - GATE.z) < 3.4
+      if (nearGate && !boss.active) { prompt = ['gate', '<kbd>E</kbd>กลับไปกองไฟ']; if (hero.state === 'move' && take('use')) travel('camp', DOOR_FRONT, Math.PI) }
+    }
+    arena.setGateOpen(!boss.active)
+    hud.prompt(...prompt)
+
+    // ---------- ตาย: ขึ้นข้อความ แล้วฟื้นที่กองไฟ บอสกลับมาเต็มเลือด ----------
+    if (hero.dead) {
+      if (deathT < 0) { deathT = 0; locked = false }
+      deathT += dt
+      if (deathT > .9 && deathT - dt <= .9) hud.banner('คุณตายแล้ว', 'dead')
+      if (deathT > 4 && !busy) travel('camp', FIRE_SIDE, Math.PI, () => { hero.respawn(FIRE_SIDE, Math.PI); boss.reset(); hud.banner('', '') })
+    } else deathT = -1
+
+    if (zone === 'arena') { boss.update(wdt); arena.tick(dt, t) } else world.tick(dt, t)
+    // เสียงไฟปะทุเป็นจังหวะ ดังขึ้นเมื่อเข้าใกล้กองไฟ
+    const fireNear = zone === 'camp' ? 1 / (1 + Math.max(0, p.distanceTo(FIRE) - 1.5) * .35) : 0
+    if (fireNear > .05 && Math.random() < dt * 9) sfx.play('crackle', { pos: FIRE, vol: .5 + Math.random() * .5, pitch: .7 + Math.random() * .8 })
+    sfx.ear.copy(p); sfx.right.set(Math.cos(cam.yaw), 0, -Math.sin(cam.yaw))
+    heavens.tick(t); heavens.group.position.copy(camera.position)
+    hud.update(dt, hero, zone === 'arena' && (boss.active || boss.hp < boss.maxHp) && !boss.dead ? boss : null)
+
+    // ---------- กล้อง ----------
+    // ระหว่างสู้: มองกึ่งกลางระหว่างเรากับบอส และถอยกล้องตามระยะห่าง ให้เห็นทั้งคู่กับวงเตือนบนพื้น
+    const sep = fight ? Math.hypot(p.x - boss.pos.x, p.z - boss.pos.z) : 0
+    const focus = new THREE.Vector3(p.x, p.y * .6 + 1.1, p.z); if (fight) focus.lerp(boss.focus.setY(Math.min(boss.focus.y, 3)), Math.min(.35, 4 / Math.max(sep, 1) * .35))
+    cam.target.lerp(focus, 1 - Math.pow(.002, dt))
+    cam.dist += ((fight ? 10.5 + Math.min(sep * .25, 5) : 8.5) + cam.zoom - cam.dist) * Math.min(1, 2 * dt)
+    let aimAt = cam.target, steep = 0
+    const cp = Math.cos(cam.pitch), want = new THREE.Vector3(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp).multiplyScalar(cam.dist).add(cam.target)
+    // ในลานบอส กล้องอยู่ในแนวต้นไม้เสมอ: ถ้าถอยออกไม่ได้ก็ยกขึ้นเป็นมุมสูงแทน
+    if (zone === 'arena') {
+      const arm = want.clone().sub(cam.target), R = 17.8, rAt = (k: number) => Math.hypot(cam.target.x + arm.x * k, cam.target.z + arm.z * k)
+      if (rAt(1) > R) {
+        let lo = 0, hi = 1; for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2; if (rAt(m) > R) hi = m; else lo = m }
+        // ระยะแนวนอนที่เหลือใช้ได้เท่าไร ที่เหลือยกขึ้นเป็นมุมสูง (ความยาวแขนกล้องเท่าเดิม)
+        const L = Math.max(arm.length(), fight ? Math.min(sep * .9 + 6, 24) : 0), flat = Math.hypot(arm.x, arm.z), hl = flat * lo; steep = 1 - lo
+        want.set(cam.target.x + arm.x * lo, cam.target.y + Math.sqrt(Math.max(L * L - hl * hl, 0)), cam.target.z + arm.z * lo)
+      }
+    }
+    want.y = Math.max(want.y, .6); camera.position.lerp(want, 1 - Math.pow(.0005, dt))
+    // มุมสูงชิดขอบลาน: เลื่อนจุดมองไปทางบอสให้ยังเห็นบอสในจอ
+    cam.steep += (steep - cam.steep) * Math.min(1, 3 * dt); if (fight && cam.steep > .01) aimAt = cam.target.clone().lerp(boss.focus.setY(0), Math.min(.42, cam.steep * .6))
+    cam.shake = Math.max(0, cam.shake - dt * 1.8)
+    const sk = cam.shake * cam.shake * .5; camera.position.add(new THREE.Vector3((Math.random() - .5) * sk, (Math.random() - .5) * sk, (Math.random() - .5) * sk)); camera.lookAt(aimAt)
+    if (zone === 'arena') arena.occlude(camera.position, hero.root.position, dt)
+    hud.reticle(locked ? boss.focus.clone().project(camera) : null)
+    star.position.set(p.x - 14, 26, p.z + 10); star.target.position.set(p.x, 0, p.z); star.target.updateMatrixWorld()
+    composer.render()
+  }
+  renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 20)))
+  if (import.meta.env.DEV) Object.assign(window, { __game: { hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, get zone() { return zone } } })
+}
+start().catch(e => { bar.textContent = String(e); console.error(e) })
