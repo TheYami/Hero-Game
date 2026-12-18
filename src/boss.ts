@@ -7,6 +7,7 @@ import { ARENA_R } from './arena.ts'
 import { softDot } from './look.ts'
 import type { Player } from './player.ts'
 import type { SfxName } from './sfx.ts'
+import { SWORD_SHIELD as SS } from './weapons.ts'
 
 export const BOSS_NAME = 'ราชาสไลม์สายรุ้ง'
 export const BOSS = {
@@ -99,7 +100,7 @@ export class KingSlime {
   private size = 1; private sq = new THREE.Vector2(1, 1); private yaw = 0; private y = 0; private flash = 0
   private co?: Co; private wait = 0; private dt = 0; private t = 0
   private splits = 0; private minis: Mini[] = []; private balls: Ball[] = []; private puddles: Puddle[] = []; private effects: Fx[] = []
-  private lastSwing = -1; private bumpCd = 0
+  private lastSwing = -1; private bumpCd = 0; private lastBash = -1; private moving = false
   /** เอนตัวหน้า-หลัง (ท่าง้าง) และประกายบอกจังหวะหลบ */
   private lean = 0; private glint: THREE.Sprite; private glintT = 0
   /** ปากอ้า 0..1 */
@@ -136,7 +137,7 @@ export class KingSlime {
   reset() {
     for (const m of this.minis) this.fx.remove(m.g); for (const b of this.balls) this.fx.remove(b.m); for (const p of this.puddles) this.fx.remove(p.m); for (const e of this.effects) this.fx.remove(e.m)
     this.minis = []; this.balls = []; this.puddles = []; this.effects = []
-    this.hp = BOSS.hp; this.rage = 0; this.splits = 0; this.size = 1; this.sq.set(1, 1); this.active = false; this.co = undefined; this.ring.visible = false; this.lean = 0; this.glintT = 0; this.glint.visible = false; this.mouthK = 0; this.trail = 0
+    this.hp = BOSS.hp; this.rage = 0; this.splits = 0; this.size = 1; this.sq.set(1, 1); this.active = false; this.co = undefined; this.ring.visible = false; this.lean = 0; this.glintT = 0; this.glint.visible = false; this.mouthK = 0; this.trail = 0; this.moving = false
     this.mat.u.uRage.value = 0; this.root.position.set(0, 0, -2); this.lastPos.set(0, 0, -2); this.y = 40; this.yaw = 0; this.root.visible = !this.dead; this.shadow.visible = false
   }
   /** เริ่มสู้ (ไม่เริ่มซ้ำระหว่างท่าตายที่เลือดหมดแล้ว) */
@@ -183,13 +184,49 @@ export class KingSlime {
 
   // ---------- ผู้เล่นฟันบอสหรือร่างแยก ----------
   private checkPlayerHits() {
-    const h = this.hero; if (!h.swinging || h.swingId === this.lastSwing) return
-    const p = h.root.position, f = h.facing, reach = 2.1
+    const h = this.hero, p = h.root.position, f = h.facing, reach = 2.1
+    this.checkBash()
+    if (!h.swinging || h.swingId === this.lastSwing) return
     const inArc = (x: number, z: number, r: number) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); if (d - r > reach) return false; if (d < r + .3) return true; let a = Math.atan2(dx, dz) - f; a = Math.atan2(Math.sin(a), Math.cos(a)); return Math.abs(a) < 1.6 }
     let hit = false
     if (this.active && !this.dead && !this.airborne && this.hp > 0 && inArc(this.pos.x, this.pos.z, this.hitR)) { this.damage(h.swingDamage); hit = true }
     for (const m of [...this.minis]) if (m.state === 'crawl' && inArc(m.g.position.x, m.g.position.z, .55)) { m.hp -= h.swingDamage; hit = true; if (m.hp <= 0) this.popMini(m); else this.sfx('squish', m.g.position, .6) }
     if (hit) { this.lastSwing = h.swingId; this.onHit() }
+  }
+  // E พุ่งกระแทกโล่: โดนครั้งเดียวต่อการพุ่ง
+  private checkBash() {
+    const h = this.hero, p = h.root.position
+    if (h.bashing && h.bashId !== this.lastBash) {
+      const near = (x: number, z: number, r: number) => Math.hypot(x - p.x, z - p.z) < r + .9
+      let got = false
+      if (this.active && !this.dead && !this.airborne && this.hp > 0 && near(this.pos.x, this.pos.z, this.hitR)) {
+        got = true; this.damage(SS.bashDmg); this.sfx('bash')
+        if (this.moving && !this.rage && this.hp > 0) this.stagger()
+      }
+      for (const m of [...this.minis]) if (m.state === 'crawl' && near(m.g.position.x, m.g.position.z, .55)) { got = true; m.hp -= SS.bashDmg; if (m.hp <= 0) this.popMini(m) }
+      if (got) { this.lastBash = h.bashId; h.bashHit(); this.onHit() }
+    }
+  }
+  /** R กระโดดฟาดพื้นของผู้เล่น: ดาเมจบอสในวง ร่างแยกในวงแตกหมด */
+  playerSlam(at: THREE.Vector3) {
+    const R = SS.slamR
+    this.shockwave(at, R + .5, .35, new THREE.Color(1, .85, .5)); this.burst.emit(at.clone().setY(.3), 36, DUST, 7, true)
+    let hit = false
+    if (this.active && !this.dead && !this.airborne && this.hp > 0 && Math.hypot(this.pos.x - at.x, this.pos.z - at.z) - this.hitR < R) { this.damage(SS.slamDmg); hit = true }
+    for (const m of [...this.minis]) if (m.state === 'crawl' && Math.hypot(m.g.position.x - at.x, m.g.position.z - at.z) < R + .5) { this.popMini(m); hit = true }
+    if (hit) this.onHit()
+  }
+  /** เสียท่า: ยกเลิกท่าที่ทำอยู่ เซไปครู่หนึ่ง แล้วคิดท่าใหม่ */
+  private stagger() {
+    this.moving = false; this.ring.visible = false; this.mouthK = 0; this.lean = -.3; this.y = 0; this.body.position.x = 0; this.glintT = 0
+    this.co = this.staggered(); this.wait = 0
+  }
+  private *staggered(): Co {
+    this.sfx('squish', this.pos, 1, .6)
+    yield* this.over(.9, k => { this.sq.set(1 + Math.sin(k * 24) * .12 * (1 - k), 1 - Math.sin(k * 24) * .1 * (1 - k)); this.body.position.x = Math.sin(k * 40) * .08 * (1 - k) })
+    this.body.position.x = 0
+    yield .3
+    yield* this.loop()
   }
   damage(n: number) {
     this.hp = Math.max(0, this.hp - n); this.flash = 1; this.sq.set(1.08, .9); this.sfx('squish')
@@ -199,23 +236,25 @@ export class KingSlime {
   }
 
   // ---------- สมองบอส ----------
-  private *brain(): Co {
-    yield* this.intro()
+  private *brain(): Co { yield* this.intro(); yield* this.loop() }
+  /** ท่าปกติ 4 ท่า: ระหว่างนี้โดนพุ่งกระแทกโล่แล้วเสียท่าได้ */
+  private *act(g: Co): Co { this.moving = true; yield* g; this.moving = false }
+  private *loop(): Co {
     while (true) {
       const ratio = this.hp / BOSS.hp
       if (this.splits < BOSS.splitAt.length && ratio <= BOSS.splitAt[this.splits]) { yield* this.split(BOSS.minis[this.splits]); this.splits++; continue }
       if (!this.rage && ratio <= BOSS.rageAt) yield* this.enrage()
       const d = this.distToHero(), r = Math.random(); let last: 'bump' | 'charge' | 'jump' | 'spit'
-      if (d < this.hitR + 2.2 && r < .55) { last = 'bump'; yield* this.bump() }
-      else if (d > 9 ? r < .35 : r < .3) { last = 'charge'; yield* this.charge(this.rage ? 2 : 1) }
-      else if (r < .68) { last = 'jump'; yield* this.jump(this.rage ? 5 : 1) }
-      else { last = 'spit'; yield* this.spit(this.rage ? 'red' : 'normal') }
+      if (d < this.hitR + 2.2 && r < .55) { last = 'bump'; yield* this.act(this.bump()) }
+      else if (d > 9 ? r < .35 : r < .3) { last = 'charge'; yield* this.act(this.charge(this.rage ? 2 : 1)) }
+      else if (r < .68) { last = 'jump'; yield* this.act(this.jump(this.rage ? 5 : 1)) }
+      else { last = 'spit'; yield* this.act(this.spit(this.rage ? 'red' : 'normal')) }
       // คลุ้มคลั่ง: ต่อท่าที่สองทันทีโดยไม่พัก (เกินครึ่งของรอบ)
       if (this.rage && this.hp > 0 && Math.random() < .55) {
-        if (last === 'charge') yield* this.jump(2)
-        else if (last === 'jump') yield* this.spit('red')
-        else if (last === 'spit') yield* this.charge(2)
-        else yield* this.jump(2)
+        if (last === 'charge') yield* this.act(this.jump(2))
+        else if (last === 'jump') yield* this.act(this.spit('red'))
+        else if (last === 'spit') yield* this.act(this.charge(2))
+        else yield* this.act(this.jump(2))
       }
       yield (this.rage ? .3 : 1) + Math.random() * (this.rage ? .3 : .5) // ช่วงให้ผู้เล่นสวนกลับ
     }
@@ -480,7 +519,7 @@ export class KingSlime {
   /** ทดสอบ: บังคับเล่นท่าที่ต้องการ */
   force(move: 'bump' | 'charge' | 'jump' | 'spit' | 'split' | 'enrage', n = 1) {
     this.active = true; this.root.visible = true; this.y = 0
-    const g = move === 'bump' ? this.bump() : move === 'charge' ? this.charge(n) : move === 'jump' ? this.jump(n) : move === 'spit' ? this.spit(this.rage ? 'red' : 'normal') : move === 'split' ? this.split(n) : this.enrage()
+    const g = move === 'bump' ? this.act(this.bump()) : move === 'charge' ? this.act(this.charge(n)) : move === 'jump' ? this.act(this.jump(n)) : move === 'spit' ? this.act(this.spit(this.rage ? 'red' : 'normal')) : move === 'split' ? this.split(n) : this.enrage()
     const self = this; this.co = (function* () { yield* g; self.co = self.brain2() })(); this.wait = 0
   }
   private *brain2(): Co { while (true) yield 1 }

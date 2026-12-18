@@ -6,7 +6,7 @@ export type SfxName =
   | 'swing' | 'roll' | 'jump' | 'land' | 'step' | 'squelch' | 'hurt' | 'heal' | 'die' | 'sit' | 'lock'
   | 'squish' | 'bump' | 'chargeUp' | 'dash' | 'plop' | 'thud' | 'boing' | 'slam' | 'warn' | 'spit' | 'splat'
   | 'stick' | 'beep' | 'boom' | 'swell' | 'pop' | 'gloop' | 'roar' | 'bossDie' | 'victory' | 'travel' | 'crackle'
-  | 'tell' | 'huff' | 'scrape' | 'inflate'
+  | 'tell' | 'huff' | 'scrape' | 'inflate' | 'guard' | 'block' | 'bash'
 interface Opt { pos?: THREE.Vector3; vol?: number; pitch?: number }
 type Synth = (s: Sfx, t: number, out: AudioNode, p: number) => void
 
@@ -90,6 +90,10 @@ const SYNTH: Record<SfxName, Synth> = {
   thud: (s, t, o) => { s.tone(o, t, 'sine', 90, 40, .35, .6); s.noise(o, t, 'lowpass', 500, 80, .3, .4) },
   boing: (s, t, o) => { s.goo(o, t, 110, 420, .45, .45, 9); s.noise(o, t, 'bandpass', 500, 2000, .3, .15, 2) },
   slam: (s, t, o) => { s.tone(o, t, 'sine', 110, 28, 1.1, 1, .002); s.noise(o, t, 'lowpass', 2200, 60, .9, .8); s.goo(o, t + .02, 200, 70, .4, .35, 25) },
+  // สกิลดาบโล่: ยกโล่ / กันได้ (เสียงโลหะ) / กระแทกโล่
+  guard: (s, t, o) => { s.noise(o, t, 'bandpass', 900, 2200, .12, .25, 2); s.tone(o, t, 'triangle', 620, 620, .18, .05) },
+  block: (s, t, o) => { s.tone(o, t, 'square', 1250, 980, .25, .09, .002); s.tone(o, t, 'triangle', 1870, 1700, .4, .1, .002); s.noise(o, t, 'highpass', 3000, 6000, .15, .35, 1, .002); s.tone(o, t, 'sine', 140, 60, .15, .4) },
+  bash: (s, t, o) => { s.tone(o, t, 'sine', 160, 50, .2, .7); s.noise(o, t, 'lowpass', 2600, 300, .18, .55); s.tone(o, t, 'triangle', 900, 700, .25, .06, .002) },
   // ท่าง้างของบอส: แต่ละท่ามีเสียงของตัวเอง และ 'tell' คือเสียงประกายบอกจังหวะหลบ
   tell: (s, t, o) => { s.tone(o, t, 'sine', 1760, 1760, .3, .16, .003); s.tone(o, t, 'triangle', 2637, 2637, .22, .06, .003); s.noise(o, t, 'highpass', 7000, 9000, .12, .05) },
   huff: (s, t, o) => { s.goo(o, t, 95, 70, .45, .5, 6); s.noise(o, t + .05, 'lowpass', 500, 150, .4, .3, 1, .12) },

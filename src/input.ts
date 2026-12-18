@@ -1,7 +1,9 @@
 // คีย์บอร์ด เมาส์ และจอย รวมเป็นชุดเดียว
-export type Act = 'jump' | 'roll' | 'attack' | 'use' | 'heal' | 'lock'
-const KEYS: Record<string, Act> = { Space: 'jump', ShiftLeft: 'roll', ShiftRight: 'roll', KeyJ: 'attack', KeyE: 'use', KeyR: 'heal', KeyQ: 'lock', Tab: 'lock' }
-const PAD: Partial<Record<number, Act>> = { 0: 'jump', 1: 'roll', 2: 'attack', 3: 'use', 5: 'attack', 4: 'heal', 11: 'lock' }
+export type Act = 'jump' | 'roll' | 'attack' | 'use' | 'heal' | 'lock' | 'skillQ' | 'skillE' | 'skillR'
+// F โต้ตอบ · Q E R สกิลของอาวุธ · 1 ดื่มยา · Tab ล็อกเป้า
+const KEYS: Record<string, Act> = { Space: 'jump', ShiftLeft: 'roll', ShiftRight: 'roll', KeyJ: 'attack', KeyF: 'use', Digit1: 'heal', Numpad1: 'heal', Tab: 'lock', KeyQ: 'skillQ', KeyE: 'skillE', KeyR: 'skillR' }
+// จอย: A กระโดด B กลิ้ง X ฟัน Y โต้ตอบ LB ยา LT/RT/RB สกิล Q/E/R R3 ล็อก
+const PAD: Partial<Record<number, Act>> = { 0: 'jump', 1: 'roll', 2: 'attack', 3: 'use', 4: 'heal', 6: 'skillQ', 7: 'skillE', 5: 'skillR', 11: 'lock' }
 const down = new Set<string>(), pressed = new Map<Act, number>()
 let padPrev: boolean[] = [], pad = { x: 0, y: 0, cx: 0, cy: 0 }
 /** การหมุนกล้องของผู้เล่น · manual = เวลาที่หมุนเองล่าสุด (กล้องอัตโนมัติจะหลบให้ช่วงนั้น) */

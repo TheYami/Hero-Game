@@ -44,6 +44,34 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #banner.dead { color: #e8303a; background: linear-gradient(transparent 38%, #000b 44%, #000b 56%, transparent 62%); text-shadow: 0 0 24px #a0101899 }
 #banner.win { color: #ffe2a0; background: linear-gradient(transparent 40%, #0008 45%, #0008 55%, transparent 60%); text-shadow: 0 0 24px #ffb03c99 }
 
+/* แถบสกิล Q E R ของอาวุธ */
+#skills { position: absolute; right: 24px; bottom: calc(7% + 52px); display: flex; gap: 10px }
+.sk { position: relative; width: 58px; height: 58px; border-radius: 14px; background: #120c2add; border: 2px solid #ffcf7a99; display: grid; place-items: center; color: #ffe2a0; box-shadow: 0 4px 12px #0008; overflow: hidden }
+.sk svg { width: 34px; height: 34px }
+.sk kbd { position: absolute; left: 4px; top: 2px; font: 700 12px 'Mali', sans-serif; color: #fff8e8; text-shadow: 0 1px 2px #000 }
+.sk i { position: absolute; inset: 0; background: conic-gradient(#07061acc calc(var(--p, 0) * 360deg), transparent 0) }
+.sk span { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 18px; text-shadow: 0 2px 4px #000 }
+.sk.wait { border-color: #ffffff33; color: #ffe2a066 }
+.sk.on { border-color: #fff; box-shadow: 0 0 16px #ffd36acc }
+.sk.ready { animation: ready .45s ease-out }
+@keyframes ready { from { box-shadow: 0 0 0 0 #ffe2a0 } to { box-shadow: 0 0 0 14px #ffe2a000 } }
+
+/* หน้าต่างอุปกรณ์ตอนนั่งกองไฟ */
+#gear { position: absolute; right: 4vw; top: 50%; width: min(460px, 44vw); transform: translate(20px, -50%); opacity: 0; transition: opacity .35s, transform .35s; padding: 20px 22px; border-radius: 18px; background: #120c2ae6; border: 2px solid #ffcf7a77; box-shadow: 0 12px 40px #000a }
+#gear.on { opacity: 1; transform: translate(0, -50%) }
+#gear h2 { font-size: 22px; color: #ffe2a0; margin-bottom: 12px }
+#gear h3 { font-size: 15px; color: #ffcf7acc; margin: 16px 0 8px; letter-spacing: .05em }
+#gear .wp { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: #ffffff0d }
+#gear .wp svg { width: 40px; height: 40px; color: #ffe2a0; flex: none }
+#gear .wp b { display: block; font-size: 18px }
+#gear .wp small { color: #fff8e8aa; font-size: 13px }
+#gear .skl { display: grid; grid-template-columns: 30px 1fr auto; gap: 4px 10px; align-items: start; padding: 6px 0 }
+#gear .skl kbd { grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #ffcf7a; color: #2a1408; font: 700 14px 'Mali', sans-serif }
+#gear .skl b { font-size: 15px } #gear .skl em { font-style: normal; color: #ffcf7a; font-size: 13px }
+#gear .skl small { grid-column: 2 / 4; color: #fff8e8aa; font-size: 13px; line-height: 1.35 }
+#gear dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; font-size: 15px }
+#gear dt { color: #fff8e8bb } #gear dd { font-weight: 700; text-align: right }
+
 #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .5s }
 #fade.on { opacity: 1 }
 #boss.rage .bar i { background: linear-gradient(90deg, #ff3a2a, #ff7a3a) }

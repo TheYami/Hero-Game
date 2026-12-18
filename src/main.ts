@@ -63,12 +63,14 @@ async function start() {
   const snapCam = () => { const cp = Math.cos(cam.pitch); camera.position.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp).multiplyScalar(cam.dist).add(cam.target); camera.lookAt(cam.target) }
   snapCam()
   const title = document.getElementById('title')!
-  let zone: Zone = 'camp', started = false, rested = false, locked = false, busy = false, deathT = -1
+  let zone: Zone = 'camp', started = false, rested = false, gearOpen = false, locked = false, busy = false, deathT = -1
   boss.onShake = v => { cam.shake = Math.max(cam.shake, v) }
   // ฟันโดน: หยุดจังหวะสั้น ๆ กับกล้องสะเทือนนิด ให้รู้ว่าโดนจริง
   let hitstop = 0
   boss.onHit = () => { hitstop = .07; cam.shake = Math.max(cam.shake, .18) }
   hero.targets = () => zone === 'arena' ? boss.targets() : []
+  // R กระโดดฟาดพื้น: สั่นกล้องแรง ในลานบอสส่งดาเมจให้บอสและร่างแยก
+  hero.onSlam = at => { cam.shake = Math.max(cam.shake, .55); if (zone === 'arena') boss.playerSlam(at) }
   boss.onDefeat = () => { save.slimeDead = true; writeSave(); locked = false; hud.banner('ปราบราชาสไลม์ได้แล้ว', 'win'); setTimeout(() => sfx.play('victory'), 600) }
 
   const setZone = (z: Zone) => {
@@ -118,17 +120,18 @@ async function start() {
     let prompt: [string, string] = ['', '']
     if (zone === 'camp' && !busy && !hero.dead) {
       const nearFire = Math.hypot(p.x - FIRE.x, p.z - FIRE.z) < 2.4, nearDoor = Math.abs(p.x) < 1.8 && p.z < DOOR_Z + 2.4
-      if (hero.sitting) prompt = ['sit', rested ? 'พักแล้ว' : '…']
-      else if (nearFire) prompt = ['fire', '<kbd>E</kbd>นั่งพักข้างกองไฟ']
-      else if (nearDoor) prompt = ['door', '<kbd>E</kbd>เข้าห้องบอส']
+      if (hero.sitting) prompt = rested ? ['', ''] : ['sit', '…']
+      else if (nearFire) prompt = ['fire', '<kbd>F</kbd>นั่งพักข้างกองไฟ']
+      else if (nearDoor) prompt = ['door', '<kbd>F</kbd>เข้าห้องบอส']
       if (nearFire && !hero.sitting && take('use')) hero.sit(FIRE, () => { rested = true; hero.refill(); if (!boss.dead) boss.reset() })
       else if (nearDoor && hero.state === 'move' && take('use')) travel('arena', ARENA_SPAWN, Math.PI)
       if (!hero.sitting) rested = false
+      if (rested !== gearOpen) { gearOpen = rested; hud.gear(rested ? hero : null) }
     }
     if (zone === 'arena' && !busy && !hero.dead) {
       if (!boss.active && !boss.dead && p.z < ARENA_SPAWN.z - 3) boss.start() // เดินเข้าลาน บอสตกลงมา
       const nearGate = Math.hypot(p.x - GATE.x, p.z - GATE.z) < 3.4
-      if (nearGate && !boss.active) { prompt = ['gate', '<kbd>E</kbd>กลับไปกองไฟ']; if (hero.state === 'move' && take('use')) travel('camp', DOOR_FRONT, Math.PI) }
+      if (nearGate && !boss.active) { prompt = ['gate', '<kbd>F</kbd>กลับไปกองไฟ']; if (hero.state === 'move' && take('use')) travel('camp', DOOR_FRONT, Math.PI) }
     }
     arena.setGateOpen(!boss.active)
     hud.prompt(...prompt)
