@@ -11,7 +11,7 @@ import type { SfxName } from './sfx.ts'
 export const BOSS_NAME = 'ราชาสไลม์สายรุ้ง'
 export const BOSS = {
   hp: 1200, radius: 2,
-  splitAt: [.7, .4], rageAt: .2, minis: [8, 10], miniHp: 30, miniHeal: .01, miniSpeed: 1.7,
+  splitAt: [.7, .4], rageAt: .2, minis: [8, 10], miniHp: 30, miniHeal: .01, miniSpeed: 1.7, miniTouch: 8,
   bump: 20, charge: 25, slam: 32, ball: 14, redBall: 16, blast: 24, splitLand: 20,
   puddleLife: [5, 10] as [number, number], puddleSlow: .5, redFuse: 3,
 }
@@ -387,6 +387,9 @@ export class KingSlime {
         this.hp = Math.min(BOSS.hp, this.hp + BOSS.hp * BOSS.miniHeal); this.sq.set(1.15, .9); this.sfx('gloop'); this.burst.emit(m.g.position.clone().setY(1.2), 18, new THREE.Color(.5, 1, .6), 4)
         continue
       }
+      // ชนตัวเรา: เสียเลือดและกระเด็นนิดหน่อย (ช่วงอมตะหลังโดนกันโดนซ้ำรัว ๆ)
+      const h = this.hero.root.position
+      if (h.y < .8 && Math.hypot(h.x - m.g.position.x, h.z - m.g.position.z) < .95 && this.hero.hurt(BOSS.miniTouch, m.g.position, 5)) { this.sfx('squish', m.g.position, .6, 1.4); this.onShake(.12) }
       m.hop += dt * 7; const hopK = Math.max(0, Math.sin(m.hop))
       m.g.position.x += dx / d * m.spd * dt * (.4 + hopK); m.g.position.z += dz / d * m.spd * dt * (.4 + hopK); m.g.position.y = hopK * .35
       m.g.rotation.y = Math.atan2(dx, dz); m.g.scale.set(.55 * (1 + (1 - hopK) * .15), .55 * (1 - (1 - hopK) * .15 + hopK * .1), .55)
