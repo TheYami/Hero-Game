@@ -4,13 +4,15 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { ARENA_SPAWN, buildArena, GATE } from './arena.ts'
 import { BOSS_NAME, KingSlime } from './boss.ts'
 import { Hud } from './hud.ts'
 import { bindInput, camKeys, look, pollPad, take } from './input.ts'
-import { planets } from './island.ts'
-import { sky } from './look.ts'
+import { impact } from './fx.ts'
+import { GRADE, MOODS, sky } from './look.ts'
+import { press, setGrassDensity, wind } from './nature.ts'
 import { Player } from './player.ts'
 import { Sfx } from './sfx.ts'
 import { buildWorld, DOOR_Z, FIRE } from './world.ts'
@@ -19,18 +21,20 @@ import { WEAPONS, type Weapon } from './weapons.ts'
 const canvas = document.getElementById('view') as HTMLCanvasElement
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap
 const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x1a1240, .006)
 const camera = new THREE.PerspectiveCamera(50, 1, .1, 1200)
-const composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera))
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .55, .5, .82); composer.addPass(bloom); composer.addPass(new OutputPass())
+// ภาพกลางแบบ HDR ลบรอยหยัก 4 เท่า
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })); composer.addPass(new RenderPass(scene, camera))
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .38, .55, .95); composer.addPass(bloom); composer.addPass(new OutputPass()); const grade = new ShaderPass(GRADE); composer.addPass(grade)
 
-// แสงหลัก: ดวงดาวสีฟ้าเย็น ตัดกับไฟอุ่นจากกองไฟ
-scene.add(new THREE.HemisphereLight(0x7f8fe0, 0x2a1840, .55))
-const star = new THREE.DirectionalLight(0xb8c8ff, .9); star.position.set(-14, 26, 10); star.castShadow = true
-star.shadow.mapSize.set(2048, 2048); Object.assign(star.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 }); star.shadow.bias = -.0005; star.shadow.normalBias = .03
+// แสงหลักเปลี่ยนตามโซน (ดู MOODS ใน look.ts)
+const hemi = new THREE.HemisphereLight(); scene.add(hemi)
+const star = new THREE.DirectionalLight(); star.castShadow = true
+star.shadow.mapSize.set(2048, 2048); Object.assign(star.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 80 }); star.shadow.bias = -.0005; star.shadow.normalBias = .04
 scene.add(star)
-const heavens = sky(); scene.add(heavens.group, planets())
+const heavens = sky(); scene.add(heavens.group, heavens.cloud)
+const ENV = { camp: heavens.bakeEnv(renderer, MOODS.camp), arena: heavens.bakeEnv(renderer, MOODS.arena) }
 
 const MODELS = ['wall', 'wall_doorway', 'wall_broken', 'wall_half', 'pillar_decorated', 'column', 'torch_mounted', 'banner_patternA_red', 'floor_tile_large', 'floor_tile_small_broken_A', 'floor_tile_small_weeds_A', 'barrel_small', 'chest']
 const bar = document.getElementById('loading')!
@@ -50,7 +54,7 @@ async function start() {
   const [knight, ...props] = await Promise.all([load('models/Knight.glb'), ...MODELS.map(m => load(`models/dungeon/${m}.glb`))])
   const models: Record<string, GLTF> = Object.fromEntries(MODELS.map((m, i) => [m, props[i]]))
   const world = buildWorld(models), arena = buildArena(); scene.add(world.root, arena.root)
-  const hero = new Player(knight); scene.add(hero.root, hero.blob); hero.setWeapon(WEAPONS[save.weapon ?? 'swordShield'] ?? WEAPONS.swordShield)
+  const hero = new Player(knight); scene.add(hero.root, hero.blob, hero.trail.mesh, hero.trail.glow, impact.root); hero.setWeapon(WEAPONS[save.weapon ?? 'swordShield'] ?? WEAPONS.swordShield)
   const boss = new KingSlime(hero); boss.dead = !!save.slimeDead; boss.reset(); arena.root.add(boss.root, boss.fx)
   const hud = new Hud(BOSS_NAME), sfx = new Sfx()
   // สลับอาวุธที่หน้าต่างอุปกรณ์ข้างกองไฟ จำไว้ในเซฟ
@@ -78,7 +82,8 @@ async function start() {
 
   const setZone = (z: Zone) => {
     zone = z; world.root.visible = z === 'camp'; arena.root.visible = z === 'arena'; locked = false
-    scene.fog = new THREE.FogExp2(z === 'arena' ? 0x1c1a40 : 0x1a1240, .006)
+    const m = MOODS[z]; heavens.setMood(m); scene.environment = ENV[z]; scene.environmentIntensity = m.env; scene.fog = new THREE.FogExp2(m.fog, .008)
+    hemi.color.set(m.hemiSky); hemi.groundColor.set(m.hemiGround); hemi.intensity = m.hemi; star.color.set(m.sun); star.intensity = m.sunPower; press.reset()
   }
   setZone('camp')
   /** ย้ายที่แบบจอมืด */
@@ -91,6 +96,12 @@ async function start() {
   const clock = new THREE.Clock(); let t = 0
   const resize = () => { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); bloom.resolution.set(w, h); camera.aspect = w / h; camera.updateProjectionMatrix() }
   addEventListener('resize', resize); resize()
+  // เตรียม shader ของทั้งสองฉากไว้ก่อน จะได้ไม่กระตุกตอนเข้าห้องบอส
+  for (const z of ['arena', 'camp'] as Zone[]) {
+    setZone(z); if (z === 'arena') boss.warm()
+    renderer.setRenderTarget(composer.renderTarget1); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); composer.render()
+  }
+  boss.reset()
   bar.classList.add('done')
 
   const frame = (dt: number) => {
@@ -178,12 +189,31 @@ async function start() {
     cam.steep += (steep - cam.steep) * Math.min(1, 3 * dt); if (fight && cam.steep > .01) aimAt = cam.target.clone().lerp(boss.focus.setY(0), Math.min(.42, cam.steep * .6))
     cam.shake = Math.max(0, cam.shake - dt * 1.8)
     const sk = cam.shake * cam.shake * .5; camera.position.add(new THREE.Vector3((Math.random() - .5) * sk, (Math.random() - .5) * sk, (Math.random() - .5) * sk)); camera.lookAt(aimAt)
-    if (zone === 'arena') arena.occlude(camera.position, hero.root.position, dt)
+    ;(zone === 'arena' ? arena : world).occlude(camera.position, fight ? [hero.root.position, boss.pos] : [hero.root.position], dt)
     hud.reticle(locked ? boss.focus.clone().project(camera) : null)
-    star.position.set(p.x - 14, 26, p.z + 10); star.target.position.set(p.x, 0, p.z); star.target.updateMatrixWorld()
+    const sd = MOODS[zone].sunDir; star.position.set(p.x + sd[0], sd[1], p.z + sd[2]); star.target.position.set(p.x, 0, p.z); star.target.updateMatrixWorld()
+    impact.update(wdt, renderer.domElement.height)
+    // หญ้าล้มตามที่เหยียบ
+    if (p.y < .5) press.stamp(p.x, p.z, .62, hero.state === 'roll' ? 1 : .8)
+    wind.uTime.value = t; press.render(renderer, dt)
+    grade.uniforms.uHurt.value += ((hero.dead ? .7 : hero.hp < 35 ? .35 + Math.sin(t * 5) * .12 : 0) - grade.uniforms.uHurt.value) * Math.min(1, 5 * dt)
     composer.render()
   }
-  renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 20)))
-  if (import.meta.env.DEV) Object.assign(window, { __game: { hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, get zone() { return zone } } })
+  // ปรับความละเอียดกับความหนาแน่นหญ้าให้พอดีแรงเครื่องเอง: ช้าเกิน ~45 เฟรม/วินาที ลดลงทีละขั้น
+  const LEVELS = [[2, 1], [1.5, 1], [1.25, .85], [1, .7], [.8, .5], [.65, .35]] as const
+  let level = LEVELS.findIndex(l => l[0] <= devicePixelRatio), slow = 0, seen = 0, before = 0, settled = false
+  const setLevel = (i: number) => { level = i; const pr = Math.min(devicePixelRatio, LEVELS[i][0]); renderer.setPixelRatio(pr); composer.setPixelRatio(pr); setGrassDensity(LEVELS[i][1]); resize() }
+  setLevel(level < 0 ? 3 : level)
+  renderer.setAnimationLoop(() => {
+    const raw = clock.getDelta(); frame(Math.min(raw, 1 / 20))
+    if (settled || raw > .25 || !document.hasFocus()) return
+    seen++; slow += raw; if (seen < 90) return
+    const avg = slow / seen; seen = slow = 0
+    // ลดแล้วไม่ลื่นขึ้น = ช้าเพราะเบราว์เซอร์จำกัดความถี่ ไม่ใช่การ์ดจอ: คืนคุณภาพเดิมแล้วเลิกปรับ
+    if (before && avg > before * .92) { settled = true; setLevel(level - 1); return }
+    before = 0
+    if (avg > 1 / 45 && level < LEVELS.length - 1) { before = avg; setLevel(level + 1) }
+  })
+  if (import.meta.env.DEV) Object.assign(window, { __game: { hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, get zone() { return zone }, get level() { return level }, setLevel } })
 }
 start().catch(e => { bar.textContent = String(e); console.error(e) })

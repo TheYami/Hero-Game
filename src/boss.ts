@@ -4,9 +4,11 @@
 // เลือดเหลือ 20%: คลุ้มคลั่ง ตัวแดง พุ่ง 2 ครั้ง · กระโดดทับ 5 รอบ · บอลแดงติดพื้นแล้วระเบิด
 import * as THREE from 'three'
 import { ARENA_R } from './arena.ts'
-import { softDot } from './look.ts'
+import { softDot, starTex } from './look.ts'
 import type { Player } from './player.ts'
 import type { SfxName } from './sfx.ts'
+import { dangerMat, impact, shockMat } from './fx.ts'
+import { press } from './nature.ts'
 import { SWORD_SHIELD as SS } from './weapons.ts'
 
 export const BOSS_NAME = 'ราชาสไลม์สายรุ้ง'
@@ -19,47 +21,68 @@ export const BOSS = {
 type Co = Generator<number, void, unknown>
 const RED = new THREE.Color(1, .14, .08)
 const DUST = new THREE.Color(.55, .45, .3), GLOW = new THREE.Color(.8, 1, .9)
-/** ดาวสี่แฉกสำหรับประกายบอกจังหวะหลบ */
-function starTex() {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d')!, g = x.createRadialGradient(64, 64, 0, 64, 64, 64)
-  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.2, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128)
-  x.fillStyle = '#fff'; x.beginPath()
-  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, r = i % 2 ? 9 : 62; x.lineTo(64 + Math.sin(a) * r, 64 - Math.cos(a) * r) }
-  x.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t
-}
-
-/** วัสดุสไลม์: สีรุ้งไหลวน ขอบเรืองแสง กะพริบขาวตอนโดนตี เปลี่ยนแดงตอนคลุ้มคลั่ง */
-function slimeMat(rage = 0) {
+/** วัสดุสไลม์แบบวุ้นใส: มองทะลุเข้าไปเห็นสีรุ้งชั้นลึก ฟองอากาศลอย และแก่นเรืองแสง
+ *  ทุกอย่างข้างในคำนวณจากเส้นสายตาที่หักเหเข้าไปในทรงกลม จึงเลื่อนตามมุมกล้องเหมือนมีมิติจริง
+ *  k = รัศมีของก้อน (ลูกบอลเล็กกว่าตัวบอส) */
+function slimeMat(rage = 0, k = 1) {
   const u = { uTime: { value: 0 }, uRage: { value: rage }, uFlash: { value: 0 } }
-  const m = new THREE.MeshStandardMaterial({ roughness: .22, metalness: 0 })
+  const m = new THREE.MeshPhysicalMaterial({ roughness: .12, metalness: 0, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: .75 })
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, u)
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;')
+    Object.assign(s.uniforms, u, { uK: { value: 1 / k } })
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj, vCamO, vNo; uniform float uK, uTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 o1 = position * uK; transformed += normal * (sin(o1.x * 5. + uTime * 2.6) * sin(o1.y * 6. - uTime * 3.1) * sin(o1.z * 5. + uTime * 2.2)) * .022 / uK;
+        vObj = o1; vNo = normal; vCamO = (inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz * uK;`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vObj; uniform float uTime; uniform float uRage; uniform float uFlash;
-      vec3 hsv(vec3 c){ vec3 p = abs(fract(c.xxx + vec3(1.,2./3.,1./3.)) * 6. - 3.); return c.z * mix(vec3(1.), clamp(p - 1., 0., 1.), c.y); }`)
+      varying vec3 vObj, vCamO, vNo; uniform float uTime, uRage, uFlash;
+      vec3 hsv(vec3 c){ vec3 p = abs(fract(c.xxx + vec3(1.,2./3.,1./3.)) * 6. - 3.); return c.z * mix(vec3(1.), clamp(p - 1., 0., 1.), c.y); }
+      vec3 rainbow(vec3 p){ return hsv(vec3(fract(p.y * .3 + atan(p.z, p.x) / 6.2832 + uTime * .05 + sin(p.x * 2.5 + uTime * .7) * .05), .85, .92)); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      float hue = fract(vObj.y * .32 + atan(vObj.z, vObj.x) / 6.2832 + uTime * .07);
-      vec3 rb = hsv(vec3(hue, .78, .95));
-      diffuseColor.rgb = mix(rb, vec3(1., .14, .08), uRage);`)
+      vec3 rd = refract(normalize(vObj - vCamO), normalize(vNo), .78);
+      float bq = dot(vObj, rd), thick = clamp(-2. * bq, 0., 2.) * .5;
+      vec3 deep = vObj + rd * thick * .9;
+      vec3 rb = mix(rainbow(vObj), rainbow(deep), .55);
+      // แก่นเรืองแสงกลางตัว
+      vec3 cp = vObj - vec3(0., -.05, 0.); float cd = length(cp + rd * max(-dot(cp, rd), 0.)), core = exp(-cd * cd * 7.);
+      // ฟองอากาศลอยขึ้น
+      float bub = 0., bubHi = 0.;
+      for (int i = 0; i < 9; i++) {
+        float f = float(i), y = fract(f * .37 + uTime * (.05 + f * .006)); float rr = (.25 + .45 * fract(f * .618)) * sqrt(max(0., 1. - pow(y * 1.4 - .5, 2.)));
+        vec3 c = vec3(sin(f * 2.4 + uTime * .2) * rr, y * 1.4 - .5, cos(f * 2.4 + uTime * .2) * rr) - vObj; float tc = dot(c, rd), R = .045 + .05 * fract(f * .73);
+        if (tc > 0.) { vec3 q = rd * tc - c; float d = length(q) / R; bub += smoothstep(1.05, .85, d) * smoothstep(.45, 1., d) * exp(-tc * .7); bubHi += smoothstep(.32, .1, length(q / R - vec3(-.3, .4, 0.))) * exp(-tc * .5); }
+      }
+      // คลุ้มคลั่ง: ข้างในเป็นลาวาเดือด
+      float lava = sin(deep.x * 7. + uTime * 2.) * sin(deep.y * 8. - uTime * 3.) * sin(deep.z * 7. + uTime * 1.6); lava = smoothstep(.25, .75, abs(lava));
+      vec3 hot = mix(vec3(.62, .012, .015), vec3(1., .2, .03), lava);
+      vec3 jelly = mix(rb, hot, uRage);
+      diffuseColor.rgb = jelly * mix(1., .5, thick * .6);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2);
-      totalEmissiveRadiance += mix(rb * .22, vec3(.45, .02, .0) * (.8 + .4 * sin(uTime * 9.)), uRage) + fr * mix(vec3(.9, .9, 1.), vec3(1., .35, .1), uRage) * .4 + uFlash;`)
+      float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.4);
+      totalEmissiveRadiance += jelly * (.05 + .12 * (1. - thick)) + mix(vec3(1., .9, .75) * .16, vec3(1., .2, .04) * (.8 + .4 * sin(uTime * 9.)), uRage) * core
+        + (bub * .32 + bubHi * .8) * mix(vec3(1.), vec3(1., .7, .3), uRage) + fr * mix(mix(rb, vec3(1.), .5), vec3(1., .16, .05), uRage) * .4 + uFlash * mix(jelly, vec3(1.), .45);`)
   }
-  m.customProgramCacheKey = () => 'slime'
+  m.customProgramCacheKey = () => 'slime3'
   return { m, u }
 }
 
-/** ตัวสไลม์: ก้อนกลมก้นแบน ตาดำมีประกาย */
+/** ตัวสไลม์: โดมวุ้นฐานบานออกแนบพื้น ตากลมเงามีประกาย แก้มแดง */
 function slimeBody(mat: THREE.Material, crown: boolean) {
-  const g = new THREE.Group(), geo = new THREE.SphereGeometry(1, 48, 32), p = geo.attributes.position
-  for (let i = 0; i < p.count; i++) if (p.getY(i) < -.55) { const k = .92; p.setXYZ(i, p.getX(i) * k, -.55, p.getZ(i) * k) }
+  const g = new THREE.Group(), geo = new THREE.SphereGeometry(1, 64, 44), p = geo.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), low = THREE.MathUtils.smoothstep(-y, .05, .6), a = Math.atan2(z, x)
+    if (y < 0) { const h = Math.hypot(x, z) || 1e-4, want = Math.min(1.06 + Math.sin(a * 5) * .035 + Math.sin(a * 3 + 1) * .03, h / .82), k = THREE.MathUtils.lerp(1, want / h, low); p.setXYZ(i, x * k, Math.max(y, -.55), z * k) }
+  }
   geo.computeVertexNormals()
   const body = new THREE.Mesh(geo, mat); body.position.y = .55; body.castShadow = true; g.add(body)
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1a1030 }), shine = new THREE.MeshBasicMaterial({ color: 0xffffff })
+  const eyeMat = new THREE.MeshPhysicalMaterial({ color: 0x160c2a, roughness: .08, clearcoat: 1, envMapIntensity: 1.4 }), shine = new THREE.MeshBasicMaterial({ color: 0xffffff }), blush = new THREE.MeshBasicMaterial({ color: 0xff6a9a, transparent: true, opacity: .4, depthWrite: false })
+  const iris = new THREE.MeshBasicMaterial({ color: 0x6a4bd8, transparent: true, opacity: .75 })
   for (const s of [-1, 1]) {
-    const e = new THREE.Mesh(new THREE.SphereGeometry(.13, 16, 12), eyeMat); e.scale.set(1, 1.6, .6); e.position.set(s * .33, .78, .9); g.add(e)
-    const h = new THREE.Mesh(new THREE.SphereGeometry(.045, 8, 6), shine); h.position.set(s * .33 + .04, .86, .98); g.add(h)
+    const e = new THREE.Mesh(new THREE.SphereGeometry(.145, 24, 18), eyeMat); e.scale.set(1, 1.55, .55); e.position.set(s * .33, .78, .9); e.rotation.set(-.18, s * .3, 0); g.add(e)
+    const ir = new THREE.Mesh(new THREE.SphereGeometry(.09, 16, 12), iris); ir.scale.set(1, .7, .3); ir.position.set(s * .345, .67, .985); g.add(ir)
+    const h = new THREE.Mesh(new THREE.SphereGeometry(.05, 10, 8), shine); h.position.set(s * .33 + .045, .88, .965); h.scale.z = .5; g.add(h)
+    const h2 = new THREE.Mesh(new THREE.SphereGeometry(.022, 8, 6), shine); h2.position.set(s * .33 - .05, .72, 1.0); g.add(h2)
+    const br = new THREE.Mesh(new THREE.CapsuleGeometry(.035, .24, 4, 10), eyeMat); br.name = 'brow'; br.position.set(s * .3, 1.06, .87); br.rotation.set(-.5, 0, s * -1.05); br.visible = false; g.add(br)
+    const ch = new THREE.Mesh(new THREE.CircleGeometry(.1, 20), blush); ch.scale.set(1.3, .75, 1); ch.position.set(s * .56, .58, .855); ch.rotation.y = s * .58; g.add(ch)
   }
   const mouth = new THREE.Mesh(new THREE.TorusGeometry(.09, .025, 6, 16, Math.PI), eyeMat); mouth.position.set(0, .56, .97); mouth.rotation.z = Math.PI; mouth.name = 'smile'; g.add(mouth)
   // ปากอ้า (ซ่อนไว้ ใช้ตอนง้างพ่นบอล) ข้างในมีแสงเรือง
@@ -68,14 +91,19 @@ function slimeBody(mat: THREE.Material, crown: boolean) {
   const glow = new THREE.Mesh(new THREE.SphereGeometry(.12, 16, 12), new THREE.MeshBasicMaterial({ color: 0xbfffe0 })); glow.name = 'glow'; glow.position.z = .05; glow.scale.set(1.2, .9, .4); open.add(glow)
   g.add(open)
   if (crown) {
-    const gold = new THREE.MeshStandardMaterial({ color: 0xffc83a, metalness: .85, roughness: .25, emissive: 0x402800 }), gem = new THREE.MeshStandardMaterial({ color: 0x5ad8ff, emissive: 0x1a6080, roughness: .1 })
-    const c = new THREE.Group(); c.position.y = 1.42; c.rotation.x = -.12
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(.42, .46, .2, 20, 1, true), gold); band.material.side = THREE.DoubleSide; c.add(band)
-    for (let i = 0; i < 5; i++) {
-      const a = i / 5 * 6.283, sp = new THREE.Mesh(new THREE.ConeGeometry(.1, .32, 6), gold); sp.position.set(Math.sin(a) * .42, .24, Math.cos(a) * .42); c.add(sp)
-      const b = new THREE.Mesh(new THREE.SphereGeometry(.05, 8, 6), gold); b.position.set(Math.sin(a) * .42, .42, Math.cos(a) * .42); c.add(b)
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffbe3a, metalness: 1, roughness: .28, envMapIntensity: 1.5, emissive: 0x4a2600, emissiveIntensity: .4, side: THREE.DoubleSide }), gemM = (c: number) => new THREE.MeshPhysicalMaterial({ color: c, emissive: c, emissiveIntensity: .45, roughness: .04, clearcoat: 1, flatShading: true, envMapIntensity: 2 })
+    const c = new THREE.Group(); c.position.y = 1.44; c.rotation.x = -.12
+    // วงมงกุฎยอดแหลมโค้ง 6 ยอด
+    const N = 72, pos: number[] = [], idx: number[] = []
+    for (let i = 0; i <= N; i++) { const a = i / N * 6.283, pk = Math.pow(Math.abs(Math.cos(a * 3)), 2.2), top = .1 + pk * .3; for (const [y, r] of [[-.1, .45], [.04, .455], [top, .455 + (top + .1) * .16]]) pos.push(Math.sin(a) * r, y, Math.cos(a) * r); if (i < N) for (const o of [0, 1]) { const q = i * 3 + o; idx.push(q, q + 3, q + 1, q + 1, q + 3, q + 4) } }
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cg.setIndex(idx); cg.computeVertexNormals(); c.add(new THREE.Mesh(cg, gold))
+    for (const y of [-.1, .05]) { const t = new THREE.Mesh(new THREE.TorusGeometry(.458, .028, 10, 48), gold); t.rotation.x = Math.PI / 2; t.position.y = y; c.add(t) }
+    const velvet = new THREE.Mesh(new THREE.SphereGeometry(.42, 24, 12, 0, 6.283, 0, 1.5), new THREE.MeshStandardMaterial({ color: 0xb3203a, roughness: .9 })); velvet.scale.y = .5; velvet.position.y = -.06; c.add(velvet)
+    const gems = [gemM(0x3fc8ff), gemM(0xff4a7a), gemM(0x58e08a)]
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * 6.283, b = new THREE.Mesh(new THREE.SphereGeometry(.055, 16, 12), gold); b.position.set(Math.sin(a) * .54, .44, Math.cos(a) * .54); c.add(b)
+      const j = new THREE.Mesh(new THREE.OctahedronGeometry(i ? .055 : .1), gems[i % 3]); j.scale.z = .6; j.position.set(Math.sin(a) * .475, i ? -.02 : .08, Math.cos(a) * .475); j.rotation.y = a; c.add(j)
     }
-    const jewel = new THREE.Mesh(new THREE.OctahedronGeometry(.09), gem); jewel.position.set(0, 0, .46); c.add(jewel)
     c.traverse(o => { o.castShadow = true }); g.add(c)
   }
   return g
@@ -84,7 +112,7 @@ function slimeBody(mat: THREE.Material, crown: boolean) {
 interface Mini { g: THREE.Group; hp: number; state: 'fly' | 'crawl'; t: number; from: THREE.Vector3; to: THREE.Vector3; hop: number; spd: number }
 interface Ball { m: THREE.Mesh; vel: THREE.Vector3; red: boolean; travel: number; range: number; stuck: number }
 interface Puddle { m: THREE.Mesh; life: number; max: number; r: number }
-interface Fx { m: THREE.Mesh; t: number; dur: number; from: number; to: number }
+interface Fx { m: THREE.Mesh; t: number; dur: number; from: number; to: number; press?: boolean }
 
 export class KingSlime {
   root = new THREE.Group(); hp = BOSS.hp; active = false; dead = false; rage = 0
@@ -95,7 +123,7 @@ export class KingSlime {
   /** ผู้เล่นฟันโดน (ใช้หยุดจังหวะสั้น ๆ ให้รู้สึกหนัก) */
   onHit: () => void = () => {}
   onSfx: (n: SfxName, at: THREE.Vector3, vol?: number, pitch?: number) => void = () => {}
-  private body: THREE.Group; private mat = slimeMat(); private miniMat = slimeMat(); private redMat = slimeMat(1)
+  private body: THREE.Group; private mat = slimeMat(); private miniMat = slimeMat(); private ballMat = slimeMat(0, .42); private redMat = slimeMat(1, .42)
   private shadow: THREE.Mesh; private ring: THREE.Mesh
   private size = 1; private sq = new THREE.Vector2(1, 1); private yaw = 0; private y = 0; private flash = 0
   private co?: Co; private wait = 0; private dt = 0; private t = 0
@@ -104,6 +132,8 @@ export class KingSlime {
   /** เอนตัวหน้า-หลัง (ท่าง้าง) และประกายบอกจังหวะหลบ */
   private lean = 0; private glint: THREE.Sprite; private glintT = 0
   /** ปากอ้า 0..1 */
+  /** คิ้วขมวดตอนคลุ้มคลั่ง */
+  private brows: THREE.Object3D[] = []
   private mouthK = 0; private mouth!: THREE.Object3D; private smile!: THREE.Object3D; private mouthGlow!: THREE.Mesh
   /** ทิ้งเมือกตามทางที่บอสเคลื่อนที่ */
   private trail = 0; private lastPos = new THREE.Vector3()
@@ -112,10 +142,10 @@ export class KingSlime {
   constructor(private hero: Player) {
     this.body = slimeBody(this.mat.m, true); this.root.add(this.body)
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false })); this.shadow.rotation.x = -Math.PI / 2
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(.86, 1, 48), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, depthWrite: false, side: THREE.DoubleSide })); this.ring.rotation.x = -Math.PI / 2; this.ring.visible = false
+    this.ring = new THREE.Mesh(new THREE.CircleGeometry(1, 72), dangerMat()); this.ring.rotation.x = -Math.PI / 2; this.ring.visible = false
     this.burst = new Burst(400); this.fx.add(this.shadow, this.ring, this.burst.points)
     this.body.rotation.order = 'YXZ'
-    this.mouth = this.body.getObjectByName('mouth')!; this.smile = this.body.getObjectByName('smile')!; this.mouthGlow = this.mouth.getObjectByName('glow') as THREE.Mesh
+    this.body.traverse(o => { if (o.name === 'brow') this.brows.push(o) }); this.mouth = this.body.getObjectByName('mouth')!; this.smile = this.body.getObjectByName('smile')!; this.mouthGlow = this.mouth.getObjectByName('glow') as THREE.Mesh
     this.glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xfff6c8, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending }))
     this.glint.visible = false; this.glint.renderOrder = 10; this.fx.add(this.glint)
     this.reset()
@@ -140,14 +170,20 @@ export class KingSlime {
     this.hp = BOSS.hp; this.rage = 0; this.splits = 0; this.size = 1; this.sq.set(1, 1); this.active = false; this.co = undefined; this.ring.visible = false; this.lean = 0; this.glintT = 0; this.glint.visible = false; this.mouthK = 0; this.trail = 0; this.moving = false
     this.mat.u.uRage.value = 0; this.root.position.set(0, 0, -2); this.lastPos.set(0, 0, -2); this.y = 40; this.yaw = 0; this.root.visible = !this.dead; this.shadow.visible = false
   }
+  /** วางเอฟเฟกต์ทุกชนิดไว้ครั้งหนึ่งตอนโหลด เพื่อเตรียม shader (เรียก reset ต่อเพื่อเก็บกวาด) */
+  warm() {
+    const at = new THREE.Vector3(); this.puddle(at); this.ring.visible = true; this.y = 0
+    this.effects.push({ m: new THREE.Mesh(new THREE.CircleGeometry(1, 8), shockMat(RED.clone())), t: 0, dur: 1, from: 1, to: 1 }, { m: new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), t: 0, dur: 1, from: 1, to: 1 })
+    for (const e of this.effects) this.fx.add(e.m)
+  }
   /** เริ่มสู้ (ไม่เริ่มซ้ำระหว่างท่าตายที่เลือดหมดแล้ว) */
   start() { if (this.dead || this.active || this.hp <= 0) return; this.active = true; this.co = this.brain() }
 
   // ---------- เดินเกมทีละเฟรม ----------
   update(dt: number) {
     this.dt = dt; this.t += dt; this.bumpCd -= dt
-    for (const u of [this.mat.u, this.miniMat.u, this.redMat.u]) u.uTime.value = this.t
-    this.flash = Math.max(0, this.flash - dt * 6); this.mat.u.uFlash.value = this.flash * .9
+    for (const u of [this.mat.u, this.miniMat.u, this.ballMat.u, this.redMat.u]) u.uTime.value = this.t
+    this.flash = Math.max(0, this.flash - dt * 6); this.mat.u.uFlash.value = this.flash * .32
     if (this.co) {
       this.wait -= dt
       while (this.co && this.wait <= 0) { const r = this.co.next(); if (r.done) { this.co = undefined; break } if (r.value <= 0) { this.wait = 0; break } this.wait = r.value }
@@ -158,6 +194,7 @@ export class KingSlime {
     this.sq.lerp(new THREE.Vector2(1, 1), 1 - Math.pow(.02, dt))
     this.body.rotation.y = this.yaw; this.body.rotation.x = this.lean; this.body.position.y = this.y
     this.lean *= Math.pow(.004, dt)
+    for (const b of this.brows) b.visible = this.rage > .4
     this.mouth.visible = this.mouthK > .03; this.smile.visible = !this.mouth.visible; this.mouth.scale.set(.4 + this.mouthK * .9, .2 + this.mouthK * 1.1, 1)
     ;(this.mouthGlow.material as THREE.MeshBasicMaterial).color.set(this.rage ? 0xff5a30 : 0xbfffe0).multiplyScalar(.7 + Math.sin(this.t * 30) * .3 * this.mouthK)
     // เมือกตามทาง: ทุกครั้งที่ไถลบนพื้นไปได้ราว 1.6 หน่วย ทิ้งไว้หนึ่งกอง
@@ -179,7 +216,16 @@ export class KingSlime {
     const hp = this.hero.root.position
     if (this.root.visible && !this.airborne && this.active) { const dx = hp.x - this.pos.x, dz = hp.z - this.pos.z, d = Math.hypot(dx, dz) || 1e-3, R = this.hitR * .92 + .35; if (d < R && hp.y < this.y + s * 1.4) { hp.x = this.pos.x + dx / d * R; hp.z = this.pos.z + dz / d * R } }
     this.tickMinis(dt); this.tickBalls(dt); this.tickPuddles(dt); this.tickFx(dt); this.burst.update(dt)
-    this.checkPlayerHits()
+    this.checkPlayerHits(); this.pressGrass()
+  }
+  /** หญ้าล้มใต้บอส เมือก ร่างแยก และในวงเตือน (วงกับเมือกจึงเห็นชัด ไม่ถูกหญ้าบัง) */
+  private pressGrass() {
+    if (this.root.visible && this.active && this.y < 1.2) press.stamp(this.pos.x, this.pos.z, this.hitR * 1.15)
+    if (this.ring.visible) press.stamp(this.ring.position.x, this.ring.position.z, this.ring.scale.x * 1.1, .95)
+    for (const p of this.puddles) press.stamp(p.m.position.x, p.m.position.z, p.m.scale.x * 1.3)
+    for (const m of this.minis) if (m.g.position.y < .3) press.stamp(m.g.position.x, m.g.position.z, .75, .9)
+    for (const b of this.balls) press.stamp(b.m.position.x, b.m.position.z, b.stuck >= 0 ? 1 : .6, .9)
+    for (const e of this.effects) if (e.press) press.stamp(e.m.position.x, e.m.position.z, e.m.scale.x, .8 * (1 - e.t / e.dur))
   }
 
   // ---------- ผู้เล่นฟันบอสหรือร่างแยก ----------
@@ -232,6 +278,7 @@ export class KingSlime {
   damage(n: number) {
     this.hp = Math.max(0, this.hp - n); this.flash = 1; this.sq.set(1.08, .9); this.sfx('squish')
     const d = this.hero.root.position.clone().sub(this.pos).setY(0).normalize().multiplyScalar(this.hitR)
+    impact.flash(this.pos.clone().add(d.clone().multiplyScalar(1.02)).setY(this.y + 1.1), n >= 70 ? 3.6 : 2.4, this.rage ? 0xffb070 : 0xfff4d0)
     this.burst.emit(this.pos.clone().add(d).setY(this.y + 1.2), 14, this.rage ? RED : null, 5)
     if (this.hp <= 0 && !this.dead) { this.co = this.death(); this.wait = 0 }
   }
@@ -312,7 +359,7 @@ export class KingSlime {
       let paw = 0
       yield* this.over((n ? .45 : .5) / this.pace, k => {
         this.turn(this.angleToHero(), 8); this.lean = .12 + Math.sin(k * Math.PI * 6) * .14; this.sq.set(1.15, .85)
-        paw -= this.dt; if (paw <= 0) { paw = .16; this.burst.emit(this.pos.clone().addScaledVector(this.fwd, -this.hitR * .8).setY(.2), 6, DUST, 3, true); this.sfx('scrape', this.pos, .8, .9 + Math.random() * .3) }
+        paw -= this.dt; if (paw <= 0) { paw = .16; this.burst.emit(this.pos.clone().addScaledVector(this.fwd, -this.hitR * .8).setY(.2), 6, DUST, 3, true); impact.dust(this.pos.clone().addScaledVector(this.fwd, -this.hitR * .8), 5, 3, .8); this.sfx('scrape', this.pos, .8, .9 + Math.random() * .3) }
       })
       // ล็อกทิศแล้วค้าง: เห็นประกายเมื่อไรให้หลบออกด้านข้างหรือกลิ้ง
       if (!(this.rage && n)) this.cue() // คลุ้มคลั่ง: ประกายแค่จังหวะแรก ที่เหลือต้องจำจังหวะเอง
@@ -341,7 +388,7 @@ export class KingSlime {
       yield* this.over((n ? .4 : .85) / this.pace, k => { this.turn(this.angleToHero(), 8); this.sq.set(1 + k * .5, 1 - k * .55); this.body.position.x = Math.sin(this.t * 50) * .04 * k })
       this.body.position.x = 0
       const start = this.pos.clone(), target = this.clampArena(this.hero.root.position.clone().setY(0), this.hitR), H = 10, aoe = this.hitR + 1.9
-      this.ring.visible = true; this.ring.scale.setScalar(aoe); this.sfx('boing')
+      this.ring.visible = true; this.ringAt = 0; this.ring.scale.setScalar(aoe); this.sfx('boing')
       yield* this.over(.5, k => { target.lerp(this.clampArena(this.hero.root.position.clone().setY(0), this.hitR), .08); this.pos.lerpVectors(start, target, k * .7); this.y = H * Math.sin(k * Math.PI / 2); this.sq.set(.8, 1.3); this.showRing(target, false) })
       const mid = this.pos.clone()
       yield* this.over(.35 / this.pace, k => { target.lerp(this.clampArena(this.hero.root.position.clone().setY(0), this.hitR), .1); this.pos.lerpVectors(mid, target, k); this.sq.set(1, 1); this.showRing(target, false) })
@@ -355,7 +402,8 @@ export class KingSlime {
       yield n < times - 1 ? .25 : .7
     }
   }
-  private showRing(at: THREE.Vector3, locked: boolean) { this.ring.position.set(at.x, .06, at.z); const m = this.ring.material as THREE.MeshBasicMaterial; m.opacity = locked ? (Math.sin(this.t * 40) > 0 ? 1 : .3) : .55 + Math.sin(this.t * 10) * .2 }
+  private ringAt = 0
+  private showRing(at: THREE.Vector3, locked: boolean) { this.ring.position.set(at.x, .16, at.z); const u = (this.ring.material as THREE.ShaderMaterial).uniforms; this.ringAt += this.dt; u.uTime.value = this.t; u.uLock.value = locked ? 1 : 0; u.uFill.value = Math.min(1, this.ringAt / (.85 + .55 / this.pace)) }
 
   /** พ่นบอลสไลม์แนวตรง สามลูก */
   private *spit(kind: 'normal' | 'red'): Co {
@@ -375,7 +423,7 @@ export class KingSlime {
       const aim = Math.atan2(h.x - from.x, h.z - from.z), dist = Math.hypot(h.x - from.x, h.z - from.z)
       for (const off of red ? [-.5, -.25, 0, .25, .5].map(a => a + (i % 2 ? .125 : 0)) : [0]) {
         const dir = new THREE.Vector3(Math.sin(aim + off), 0, Math.cos(aim + off))
-        const m = new THREE.Mesh(BALL_GEO, red ? this.redMat.m : this.miniMat.m); m.position.copy(from); m.castShadow = true; this.fx.add(m)
+        const m = new THREE.Mesh(BALL_GEO, red ? this.redMat.m : this.ballMat.m); m.position.copy(from); m.castShadow = true; this.fx.add(m)
         this.balls.push({ m, vel: dir.multiplyScalar(14), red, travel: 0, range: red ? Math.max(6, dist + 2.5) : 34, stuck: -1 })
       }
       this.sq.set(1.15, .82); this.mouthK = 1; this.sfx('spit', from, 1, red ? .85 : 1)
@@ -488,9 +536,9 @@ export class KingSlime {
     if (this.puddles.length >= 45) { const o = this.puddles.shift()!; this.fx.remove(o.m); (o.m.material as THREE.Material).dispose() }
     at = this.clampArena(at.clone(), .5)
     const r = size || .9 + Math.random() * .35, geo = PUDDLE_GEOS[Math.floor(Math.random() * PUDDLE_GEOS.length)]
-    const c = this.rage ? new THREE.Color(1, .25, .2) : new THREE.Color().setHSL(Math.random(), .7, .7)
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: c, roughness: .1, transparent: true, opacity: .8, emissive: c, emissiveIntensity: .25, depthWrite: false }))
-    m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283); m.position.set(at.x, .045 + Math.random() * .01, at.z); m.scale.setScalar(.1); this.fx.add(m)
+    const c = this.rage ? new THREE.Color(1, .25, .2) : new THREE.Color().setHSL(Math.random(), .85, .55)
+    const m = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ color: c, roughness: .5, clearcoat: .22, clearcoatRoughness: .25, envMapIntensity: .5, transparent: true, opacity: .82, emissive: c, emissiveIntensity: .1, depthWrite: false }))
+    m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.283); m.position.set(at.x, .03 + Math.random() * .012, at.z); m.scale.setScalar(.1); this.fx.add(m)
     const life = BOSS.puddleLife[0] + Math.random() * (BOSS.puddleLife[1] - BOSS.puddleLife[0])
     this.puddles.push({ m, life, max: life, r })
   }
@@ -498,20 +546,21 @@ export class KingSlime {
     const h = this.hero.root.position
     for (const p of [...this.puddles]) {
       p.life -= dt; const grow = Math.min(1, (p.max - p.life) * 6), fade = Math.min(1, p.life / .8)
-      p.m.scale.setScalar(p.r * grow * (.7 + .3 * fade)); (p.m.material as THREE.MeshStandardMaterial).opacity = .8 * fade
+      p.m.scale.setScalar(p.r * grow * (.7 + .3 * fade)); (p.m.material as THREE.MeshStandardMaterial).opacity = .85 * fade
       if (p.life <= 0) { this.fx.remove(p.m); (p.m.material as THREE.Material).dispose(); this.puddles.splice(this.puddles.indexOf(p), 1); continue }
       if (this.hero.grounded && Math.hypot(h.x - p.m.position.x, h.z - p.m.position.z) < p.r * .95) this.hero.slow = Math.max(this.hero.slow, BOSS.puddleSlow)
     }
   }
 
   private shockwave(at: THREE.Vector3, r: number, dur: number, color?: THREE.Color) {
-    const m = new THREE.Mesh(new THREE.RingGeometry(.8, 1, 48), new THREE.MeshBasicMaterial({ color: color ?? new THREE.Color(1, .95, .85), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }))
-    m.rotation.x = -Math.PI / 2; m.position.set(at.x, .08, at.z); this.fx.add(m); this.effects.push({ m, t: 0, dur, from: .5, to: r })
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 72), shockMat((color ?? new THREE.Color(1, .9, .7)).clone()))
+    m.rotation.x = -Math.PI / 2; m.position.set(at.x, .22, at.z); this.fx.add(m); this.effects.push({ m, t: 0, dur: dur * 1.25, from: .5, to: r, press: true })
+    impact.dust(at.clone().setY(.2), 18, r * 1.6, .9, 0xe8d6b0, r * .3)
     this.burst.emit(at.clone().setY(.3), 30, color ?? null, 6, true)
   }
   private tickFx(dt: number) {
     for (const e of [...this.effects]) {
-      e.t += dt; const k = Math.min(1, e.t / e.dur); e.m.scale.setScalar(e.from + (e.to - e.from) * (1 - (1 - k) ** 2)); (e.m.material as THREE.MeshBasicMaterial).opacity = 1 - k
+      e.t += dt; const k = Math.min(1, e.t / e.dur); e.m.scale.setScalar(e.from + (e.to - e.from) * (1 - (1 - k) ** 2)); if (e.m.material instanceof THREE.ShaderMaterial) e.m.material.uniforms.uK.value = k; else (e.m.material as THREE.MeshBasicMaterial).opacity = 1 - k
       if (k >= 1) { this.fx.remove(e.m); e.m.geometry.dispose(); (e.m.material as THREE.Material).dispose(); this.effects.splice(this.effects.indexOf(e), 1) }
     }
   }
@@ -528,8 +577,13 @@ export class KingSlime {
 
 const BALL_GEO = new THREE.SphereGeometry(.42, 20, 14)
 const PUDDLE_GEOS = [0, 1, 2].map(s => {
-  const g = new THREE.CircleGeometry(1, 28), p = g.attributes.position
-  for (let i = 1; i < p.count; i++) { const a = Math.atan2(p.getY(i), p.getX(i)), k = 1 + Math.sin(a * 3 + s * 2) * .12 + Math.sin(a * 5 + s) * .08; p.setXY(i, p.getX(i) * k, p.getY(i) * k) }
+  // วงซ้อน 7 ชั้น ขอบมนนูนขึ้นเหมือนหยดของเหลว มีตุ่มฟองเล็ก ๆ
+  const g = new THREE.RingGeometry(.001, 1, 48, 7), p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), a = Math.atan2(y, x), r = Math.hypot(x, y), k = 1 + (Math.sin(a * 3 + s * 2) * .12 + Math.sin(a * 5 + s) * .08 + Math.sin(a * 9 + s * 4) * .03) * r
+    p.setXYZ(i, x * k, y * k, .09 * Math.sqrt(Math.max(0, 1 - r ** 4)) + Math.sin(x * 7 + s) * Math.sin(y * 7) * .015 * (1 - r))
+  }
+  g.computeVertexNormals()
   return g
 })
 

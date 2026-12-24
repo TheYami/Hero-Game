@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { Flame, rimAll, softDot } from './look.ts'
+import { Grove, rock } from './nature.ts'
 import { floaters, hash, makeIsland, type Colliders, type Tick } from './island.ts'
 
 export const ISLAND_R = 14
@@ -13,7 +14,11 @@ export function buildWorld(models: Record<string, GLTF>) {
   const place = (k: string, x: number, y: number, z: number, ry = 0, s = 1) => { const m = models[k].scene.clone(true); m.position.set(x, y, z); m.rotation.y = ry; m.scale.setScalar(s); m.traverse(c => { if ((c as THREE.Mesh).isMesh) { c.castShadow = c.receiveShadow = true } }); root.add(m); return m }
 
   // ---------- เกาะ หญ้า ดอกไม้ ----------
-  root.add(makeIsland(ISLAND_R, { free: (x, z) => !(Math.hypot(x, z) < 2.4 || (Math.abs(x) < 2.6 && z < -2 && z > DOOR_Z - 1) || z < DOOR_Z + 1.2) }))
+  // ดินโล่งรอบกองไฟ ต่อเป็นทางเดินไปประตู
+  root.add(makeIsland({
+    R: ISLAND_R, seed: 0, clumps: 9500, flowers: 420, dark: 0x2f7f52, mid: 0x55a552, light: 0x93c860, soil: 0x9a7656,
+    dirt: (x, z) => Math.max(1.35 - Math.hypot(x, z) * .42, z < 0 && z > DOOR_Z - 1 ? 1.25 - Math.abs(x + Math.sin(z * .8) * .4) * .45 : 0, z < DOOR_Z + 1 ? .8 : 0, 0),
+  }))
   col.circles.push([0, 0, -(ISLAND_R - .9)]) // ขอบเกาะ ห้ามออก
 
   // ---------- ทางหินจากกองไฟไปประตู ----------
@@ -51,8 +56,19 @@ export function buildWorld(models: Record<string, GLTF>) {
     const c = place('column', x, -.1, z, hash(x, z) * 6); c.scale.y = h / 4; c.rotation.z = (hash(z, x) - .5) * .18; col.circles.push([x, z, .7])
   }
 
+  // ต้นไม้ พุ่มไม้ หินรอบเกาะ
+  const grove = new Grove(); root.add(grove.root)
+  for (const [k, [x, z, sc, c]] of ([[-11.4, -3.4, 1.25, 0x4fa86a], [-11.8, 5, 1.05, 0xff9db4], [11.6, 3.6, 1.2, 0x5fb566], [10.9, -6.2, .95, 0x4fa86a], [-6.5, 10.6, .9, 0x74bd5a], [3.4, 12.2, 1.1, 0xff9db4], [-7.6, -11, 1.15, 0x4fa86a], [6.6, -11.6, 1.3, 0x5fb566]] as const).entries()) { grove.tree(x, z, sc, k, c); col.circles.push([x, z, .45]) }
+  for (const [k, [x, z, s]] of ([[-12.2, .8, 1.2], [-9.8, -7.6, 1.3], [12, .6, 1.1], [9.2, 7.6, 1.3], [-4.6, 12, 1.2], [6, 11, 1.1], [-9.6, 8, 1], [2.6, -11.4, 1.3], [-3.6, -11.4, 1.3]] as const).entries()) grove.bush(x, z, s, k, [0x4c9a58, 0x68b052][k % 2])
+  for (const [k, [x, z, s]] of ([[-10.6, 3.4, .8], [8.8, 1.8, .6], [-2, 12, .7], [-6, -7.4, .55], [11.4, 6, .9]] as const).entries()) { root.add(rock(x, z, s, k)); col.circles.push([x, z, s]) }
+  // ท่อนซุงนั่งข้างกองไฟ
+  const bark = new THREE.MeshStandardMaterial({ color: 0x6d4a30, roughness: .95, flatShading: true }), cut = new THREE.MeshStandardMaterial({ color: 0xd9b07a, roughness: .9 })
+  for (const [x, z, r] of [[-2.9, 1.2, 1.25], [2.9, .5, -1.4]] as const) {
+    const l = new THREE.Mesh(new THREE.CylinderGeometry(.3, .34, 1.9, 11), [bark, cut, cut]); l.rotation.set(Math.PI / 2, 0, r - Math.PI / 2, 'YXZ'); l.rotation.y = r + Math.PI / 2; l.rotation.z = 0; l.position.set(x, .26, z); l.castShadow = l.receiveShadow = true; root.add(l); col.circles.push([x, z, .55])
+  }
+
   ticks.push(floaters(root, 12, 19, 33))
 
   rimAll(root, 0x8fb8ff, 3, .4)
-  return { root, col, tick: (dt: number, t: number) => ticks.forEach(f => f(dt, t)) }
+  return { root, col, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => ticks.forEach(f => f(dt, t)) }
 }

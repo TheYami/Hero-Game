@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { held, moveVec, peek, take } from './input.ts'
+import { guardDome, impact, SwordTrail } from './fx.ts'
 import { rimAll } from './look.ts'
 import { collide, type Colliders } from './island.ts'
 import type { SfxName } from './sfx.ts'
@@ -39,6 +40,8 @@ export class Player {
   /** เรียกเมื่อต้องเล่นเสียง */
   onSfx: (n: SfxName, pitch?: number) => void = () => {}
   private stepDist = 0
+  /** เส้นดาบและโดมโล่ */
+  trail = new SwordTrail(); private dome = guardDome(); private blade?: { o: THREE.Object3D; a: THREE.Vector3; b: THREE.Vector3 }
   /** เป้าที่เล็งช่วยตอนฟัน (บอส ร่างแยก) */
   targets: () => AimTarget[] = () => []
   private sw: Swing = WEAPONS.swordShield.combo[0]; private atkT = 0; private atkLen = 1; private atkSpeed = 1; private queued = false; private sounded = false; private aimTarget?: AimTarget
@@ -52,7 +55,7 @@ export class Player {
   private inv = 0; private stDelay = 0; private healed = false; private rollT = 0
   constructor(g: GLTF) {
     const m = this.model = SkeletonUtils.clone(g.scene); m.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true } })
-    rimAll(m, 0xa8c8ff, 2.6, .7); m.scale.setScalar(.72); this.root.add(m)
+    rimAll(m, 0xa8c8ff, 2.6, .7); m.scale.setScalar(.72); this.root.add(m, this.dome.mesh)
     // เงาวงกลมใต้เท้า ช่วยกะระยะตอนกระโดดแบบเกมแพลตฟอร์ม
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(.42, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false })); this.blob.rotation.x = -Math.PI / 2
     this.mixer = new THREE.AnimationMixer(m)
@@ -65,6 +68,12 @@ export class Player {
   setWeapon(w: Weapon) {
     this.weapon = w; this.combo = 0; this.cd = { q: 0, e: 0, r: 0 }; this.guardT = 0
     this.model.traverse(o => { if (WEAPON_MESHES.includes(o.name)) o.visible = w.show.includes(o.name) })
+    // หาแนวใบดาบจากขนาดโมเดล: แกนที่ยาวสุด ปลายคือฝั่งที่ไกลด้ามจับ
+    const o = this.model.getObjectByName(w.show[0]) as THREE.Mesh | undefined
+    if (o?.geometry) {
+      o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox!, sz = bb.getSize(new THREE.Vector3()), ax = sz.x > sz.y && sz.x > sz.z ? 'x' : sz.y > sz.z ? 'y' : 'z', tip = Math.abs(bb.max[ax]) > Math.abs(bb.min[ax]) ? bb.max[ax] : bb.min[ax]
+      const a = bb.getCenter(new THREE.Vector3()), b = a.clone(); a[ax] = tip * .3; b[ax] = tip * 1.02; this.blade = { o, a, b }
+    }
     if (this.state === 'move') this.play(w.idle, .2)
   }
   play(name: string, fade = .18, speed = 1, force = false) {
@@ -112,7 +121,7 @@ export class Player {
     if (this.guardT > 0) { // ยกโล่กันไว้: ไม่เสียเลือด ถอยนิดหน่อย โล่หมดฤทธิ์
       this.guardT = 0; this.inv = .3; this.state = 'block'; this.timer = .4
       const dx = this.root.position.x - from.x, dz = this.root.position.z - from.z, d = Math.hypot(dx, dz) || 1
-      this.vel.set(dx / d * 3, 0, dz / d * 3); this.face = Math.atan2(-dx, -dz); this.play('Block_Hit', .05, 1.4, true); this.onSfx('block')
+      this.vel.set(dx / d * 3, 0, dz / d * 3); this.face = Math.atan2(-dx, -dz); this.play('Block_Hit', .05, 1.4, true); this.onSfx('block'); impact.flash(this.root.position.clone().add(new THREE.Vector3(-dx / d, 1, -dz / d)), 2.8, 0x9fd8ff)
       return false
     }
     this.hp = Math.max(0, this.hp - dmg); this.inv = .6
@@ -210,16 +219,30 @@ export class Player {
     // แรงโน้มถ่วงลอยตัวนิดหน่อยที่จุดสูงสุด ให้ฟีลกระโดดแบบเกมแพลตฟอร์ม
     if (!this.grounded && this.state !== 'leap') { const g = this.vel.y > 0 && this.vel.y < 3 ? GRAV * .55 : GRAV; this.vel.y -= g * dt }
     p.addScaledVector(this.vel, dt)
-    if (this.state !== 'leap' && p.y <= 0) { if (!this.grounded && this.vel.y < -6) this.onSfx('land'); this.grounded = true; p.y = 0; this.vel.y = 0 }
+    if (this.state !== 'leap' && p.y <= 0) { if (!this.grounded && this.vel.y < -6) { this.onSfx('land'); impact.dust(p, 9, 2.6, .45, 0xd8c09a, .3) }; this.grounded = true; p.y = 0; this.vel.y = 0 }
     // เสียงเท้า: ทุกระยะก้าวตอนเดินบนพื้น เหยียบเมือกเป็นเสียงหนืด
     const hs = Math.hypot(this.vel.x, this.vel.z)
-    if (this.grounded && this.state === 'move' && hs > .8) { this.stepDist += hs * dt; if (this.stepDist > (hs > 4.4 ? 1.5 : 1.05)) { this.stepDist = 0; this.onSfx(this.slow > 0 ? 'squelch' : 'step', hs > 4.4 ? 1.1 : 1) } } else this.stepDist = .7
+    if (this.grounded && this.state === 'move' && hs > .8) { this.stepDist += hs * dt; if (this.stepDist > (hs > 4.4 ? 1.5 : 1.05)) { this.stepDist = 0; this.onSfx(this.slow > 0 ? 'squelch' : 'step', hs > 4.4 ? 1.1 : 1); if (hs > 4.4) impact.dust(p, 2, .7, .3) } } else this.stepDist = .7
     collide(p, RADIUS, col)
     let d = this.face - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); this.root.rotation.y += d * Math.min(1, (this.state === 'roll' || this.state === 'attack' || this.state === 'bash' || this.state === 'leap' ? 30 : 14) * dt)
     this.blob.position.set(p.x, .03, p.z); const s = 1 / (1 + p.y * .25); this.blob.scale.setScalar(s); (this.blob.material as THREE.MeshBasicMaterial).opacity = .35 * s
     // กะพริบตอนอมตะหลังโดนตี
     this.root.visible = this.state === 'dead' || this.inv <= 0 || Math.floor(this.inv * 20) % 2 === 0
-    this.mixer.update(dt)
+    this.mixer.update(dt); this.effects(dt)
+  }
+  private grass = 0
+  /** เส้นดาบ แสงชาร์จ โดมโล่ และฝุ่นเท้า */
+  private effects(dt: number) {
+    const p = this.root.position; this.dome.tick(dt, this.guardT > 0 || this.state === 'block')
+    if (this.blade) {
+      this.blade.o.updateWorldMatrix(true, false); const a = this.blade.o.localToWorld(this.blade.a.clone()), b = this.blade.o.localToWorld(this.blade.b.clone()), h = this.sw.hits[this.hitIdx], k = this.atkK, gs = this.weapon.id === 'greatsword'
+      // เริ่มเส้นก่อนช่วงโดนนิดหน่อย ให้โค้งเต็มวง
+      const on = (this.state === 'attack' && !this.holding && k > h[0] - .06 && k < h[1] + .04) || (this.state === 'bash' && !this.dash.stop && this.bashing) || this.state === 'slam' && this.timer > .35
+      this.trail.update(dt, a, b, on, this.charge > .5 ? 0xff7a20 : gs ? 0xffb860 : 0x7ec4ff)
+      const g = this.trail.glow; g.visible = this.state === 'attack' && this.charging && this.charge > .02 && !(this.released && k > h[1]); if (g.visible) { g.position.copy(b); g.scale.setScalar((.5 + this.charge * 1.9) * (1 + Math.sin(this.holdT * 40) * .12)); (g.material as THREE.SpriteMaterial).rotation = this.holdT * 3 }
+    }
+    this.grass -= dt
+    if (this.grounded && this.grass <= 0 && (this.state === 'roll' || this.bashing)) { this.grass = .05; impact.dust(p, 2, 1.2, .5) }
   }
   private moveFace(mv: { x: number; y: number }, camYaw: number) { const sx = Math.sin(camYaw), cz = Math.cos(camYaw); return Math.atan2(mv.x * cz + mv.y * sx, -mv.x * sx + mv.y * cz) }
   /** เล็งช่วย: เลือกเป้าใกล้ที่สุดในทิศที่กดเดิน (ไม่กดทิศ = รอบตัว) แล้วหันเข้าหา */

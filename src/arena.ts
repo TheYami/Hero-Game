@@ -1,6 +1,7 @@
 // ห้องบอส: เกาะทุ่งหญ้าล้อมด้วยป่าต้นไม้กลม ทางเข้าเป็นม่านหมอกด้านใต้
 import * as THREE from 'three'
-import { floaters, hash, makeIsland, type Colliders, type Tick } from './island.ts'
+import { floaters, hash, makeIsland, noise, type Colliders, type Tick } from './island.ts'
+import { Grove, rock } from './nature.ts'
 import { rimAll, softDot } from './look.ts'
 
 export const ARENA_R = 17.5
@@ -9,34 +10,23 @@ export const ARENA_SPAWN = new THREE.Vector3(0, 0, 14)
 
 export function buildArena() {
   const root = new THREE.Group(), col: Colliders = { circles: [[0, 0, -ARENA_R]], boxes: [] }, ticks: Tick[] = []
-  root.add(makeIsland(23, { grass: [.24, .6, .4], tufts: 2200, petals: 380, seed: 7, depth: 14 }))
-  // แสงทุ่งหญ้า สว่างอุ่นกว่าลานกองไฟ
-  root.add(new THREE.HemisphereLight(0xfff0c8, 0x2a5020, .55))
+  // ทุ่งหญ้าโล่งกลางลาน มีดินเป็นหย่อมจากการต่อสู้
+  root.add(makeIsland({
+    R: 23, seed: 7, clumps: 26000, flowers: 900, tall: .95, dark: 0x2f7d3a, mid: 0x56a03c, light: 0x8cbf48, soil: 0xb08a5c,
+    dirt: (x, z) => Math.max(0, Math.max(noise(x * .22 + 3, z * .22 + 8) - .7, .4 - Math.abs(Math.hypot(x, z) - 5.5) * .5 * (.6 + noise(x * .5, z * .5)), Math.abs(x) < 1.6 && z > 12 ? .55 - Math.abs(x) * .2 : 0) * 1.3),
+  }, 14))
 
-  // ---------- ต้นไม้ทรงกลมแบบของเล่น ----------
-  const trunkGeo = new THREE.CylinderGeometry(.28, .45, 1, 8).translate(0, .5, 0), ball = new THREE.IcosahedronGeometry(1, 2)
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5030, roughness: .9 })
-  const leafMats = [0x4fae3c, 0x63c24a, 0x3f9a46, 0x86cf4e].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .75 }))
-  // ต้นไม้แต่ละต้นมีวัสดุของตัวเอง เพื่อทำให้จางลงเฉพาะต้นที่บังกล้อง
-  const trees: { x: number; z: number; r: number; mats: THREE.MeshStandardMaterial[]; o: number }[] = []
-  const tree = (x: number, z: number, s: number, i: number) => {
-    const t = new THREE.Group(); t.position.set(x, 0, z); t.rotation.y = hash(i, 5) * 6; t.scale.setScalar(s)
-    const tm = trunkMat.clone(), lm = leafMats.map(m => m.clone()), mats = [tm, ...lm]
-    const h = 2.2 + hash(i, 6) * 1.6, trunk = new THREE.Mesh(trunkGeo, tm); trunk.scale.y = h; t.add(trunk)
-    trees.push({ x, z, r: 1.6 * s, mats, o: 1 })
-    for (let k = 0; k < 3; k++) {
-      const b = new THREE.Mesh(ball, lm[(i + k) % lm.length]), r = 1.3 - k * .25
-      b.position.set((hash(i, k) - .5) * 1.1, h + .4 + k * .85, (hash(k, i) - .5) * 1.1); b.scale.set(r * 1.15, r, r * 1.15); b.castShadow = true; t.add(b)
-    }
-    trunk.castShadow = true; root.add(t)
-  }
+  // ---------- ต้นไม้ใบฟู ----------
+  const grove = new Grove(); root.add(grove.root)
+  const LEAF = [0x6cbf3f, 0x4fae4a, 0x8fce46, 0x5cb85a, 0xffa3b8, 0x7cc94a, 0xffb84d]
   let i = 0
   for (let a = 0; a < 6.283; a += .2 + hash(a, 1) * .12) { // วงต้นไม้รอบขอบ เว้นช่องทางเข้า
     const x = Math.sin(a), z = Math.cos(a); if (Math.abs(a) < .25 || a > 6.03) continue
-    tree(x * (19.2 + hash(a, 2) * 2.4), z * (19.2 + hash(a, 2) * 2.4), .9 + hash(a, 3) * .5, i++)
-    if (hash(a, 4) > .45) tree(x * (21.6 + hash(a, 7)), z * (21.6 + hash(a, 7)), .7 + hash(a, 8) * .4, i++)
+    grove.tree(x * (19.2 + hash(a, 2) * 2), z * (19.2 + hash(a, 2) * 2), .95 + hash(a, 3) * .5, i, LEAF[Math.floor(hash(i, 40) * LEAF.length)]); i++
+    if (hash(a, 4) > .45) { grove.tree(x * (21.3 + hash(a, 7)), z * (21.3 + hash(a, 7)), .75 + hash(a, 8) * .4, i, LEAF[Math.floor(hash(i, 40) * LEAF.length)]); i++ }
   }
-  tree(-2.8, 19.4, 1.2, 99); tree(2.8, 19.4, 1.15, 98) // คู่ต้นไม้ขนาบประตูหมอก
+  grove.tree(-3, 19.4, 1.2, 99, 0xffa3b8); grove.tree(3, 19.4, 1.15, 98, 0xffa3b8) // คู่ต้นไม้ขนาบประตูหมอก
+  for (let k = 0; k < 14; k++) { const a = .3 + hash(k, 91) * 5.68, r = 18.3 + hash(k, 92) * 2.6; root.add(rock(Math.sin(a) * r, Math.cos(a) * r, .35 + hash(k, 93) * .55, k)) }
 
   // ---------- เห็ดหมวกแดงกับพุ่มไม้ตามขอบ ----------
   const stem = new THREE.MeshStandardMaterial({ color: 0xf4e8d0, roughness: .8 }), capMat = new THREE.MeshStandardMaterial({ color: 0xe8483a, roughness: .6 }), dotMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .6 })
@@ -48,10 +38,9 @@ export function buildArena() {
     for (let d = 0; d < 5; d++) { const p = new THREE.Mesh(dotGeo, dotMat), u = d / 5 * 6.283; p.position.set(Math.cos(u) * .32, .75, Math.sin(u) * .32); m.add(p) }
     m.traverse(o => { o.castShadow = true }); root.add(m)
   }
-  const bushMat = new THREE.MeshStandardMaterial({ color: 0x5bb043, roughness: .8 })
-  for (let k = 0; k < 26; k++) {
-    const a = hash(k, 71) * 6.283, r = ARENA_R + .6 + hash(k, 72) * 1.8; if (Math.abs(Math.sin(a) * r) < 4 && Math.cos(a) > 0) continue
-    for (let j = 0; j < 3; j++) { const b = new THREE.Mesh(ball, bushMat), s = .5 + hash(k, j + 73) * .4; b.position.set(Math.sin(a) * r + (j - 1) * .55, s * .5, Math.cos(a) * r + (hash(j, k) - .5) * .5); b.scale.set(s, s * .8, s); b.castShadow = true; root.add(b) }
+  for (let k = 0; k < 30; k++) {
+    const a = hash(k, 71) * 6.283, r = ARENA_R + .7 + hash(k, 72) * 2.2; if (Math.abs(Math.sin(a) * r) < 4 && Math.cos(a) > 0) continue
+    grove.bush(Math.sin(a) * r, Math.cos(a) * r, .9 + hash(k, 73) * .7, k, [0x5bb043, 0x7cc24a, 0x4a9f52][k % 3])
   }
 
   // ---------- ม่านหมอกทางเข้า ----------
@@ -78,15 +67,5 @@ export function buildArena() {
 
   ticks.push(floaters(root, 14, 30, 44, 5))
   rimAll(root, 0xbfe0ff, 3, .3)
-  /** ต้นไม้ที่อยู่ระหว่างกล้องกับตัวละครจะจางลง */
-  const occlude = (cam: THREE.Vector3, target: THREE.Vector3, dt: number) => {
-    const ax = cam.x, az = cam.z, bx = target.x - ax, bz = target.z - az, L = bx * bx + bz * bz || 1
-    for (const tr of trees) {
-      const k = THREE.MathUtils.clamp(((tr.x - ax) * bx + (tr.z - az) * bz) / L, 0, 1), d = Math.hypot(ax + bx * k - tr.x, az + bz * k - tr.z)
-      const want = k < .97 && d < tr.r + 1 ? .18 : 1; if (tr.o === want) continue
-      tr.o += (want - tr.o) * Math.min(1, 8 * dt); if (Math.abs(tr.o - want) < .02) tr.o = want
-      for (const m of tr.mats) { m.transparent = tr.o < 1; m.opacity = tr.o; m.depthWrite = tr.o >= 1 }
-    }
-  }
-  return { root, col, occlude, tick: (dt: number, t: number) => ticks.forEach(f => f(dt, t)), setGateOpen: (v: boolean) => { fogMat.uniforms.uOpen.value = v ? 1 : 0 } }
+  return { root, col, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => ticks.forEach(f => f(dt, t)), setGateOpen: (v: boolean) => { fogMat.uniforms.uOpen.value = v ? 1 : 0 } }
 }
