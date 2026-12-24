@@ -20,7 +20,7 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #loading i { width: min(320px, 50vw); height: 6px; border-radius: 3px; background: linear-gradient(90deg, #ffcf7a calc(var(--p, 0) * 100%), #ffffff22 0) }
 #loading.done { opacity: 0; pointer-events: none }
 
-#hud { position: absolute; left: 24px; top: 20px; display: grid; gap: 6px; width: min(340px, 40vw) }
+#hud { position: absolute; left: 24px; top: 20px; display: grid; gap: 6px; width: min(420px, 44vw) }
 .bar { position: relative; height: 12px; border-radius: 6px; background: #0a0818cc; border: 2px solid #ffffff2a; overflow: hidden }
 .bar i, .bar b { position: absolute; inset: 0 auto 0 0; width: 100% }
 .bar b { background: #ffd36a }
@@ -63,25 +63,14 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #gear h3 { font-size: 15px; color: #ffcf7acc; margin: 12px 0 6px; letter-spacing: .05em }
 #gear { pointer-events: auto }
 #gear:not(.on) { pointer-events: none }
-#gear .wps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
-#gear .wp { position: relative; display: flex; gap: 12px; align-items: center; width: 100%; padding: 10px 12px; border-radius: 12px; background: #ffffff0d; border: 2px solid transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .15s, border-color .15s }
-#gear .wp:hover { background: #ffffff1c }
-#gear .wp.on { border-color: #ffcf7a; background: #ffcf7a1f; cursor: default }
-#gear .wp svg { width: 40px; height: 40px; color: #ffe2a0; flex: none }
-#gear .wp b { display: block; font-size: 18px }
-#gear .skl { display: grid; grid-template-columns: 30px 1fr auto; gap: 4px 10px; align-items: start; padding: 6px 0 }
-#gear .skl kbd { grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #ffcf7a; color: #2a1408; font: 700 14px 'Mali', sans-serif }
-#gear .skl b { font-size: 15px } #gear .skl em { font-style: normal; color: #ffcf7a; font-size: 13px }
-#gear .skl small { grid-column: 2 / 4; color: #fff8e8aa; font-size: 13px; line-height: 1.35 }
+#tip .skl { display: grid; grid-template-columns: 30px 1fr auto; gap: 4px 10px; align-items: start; padding: 6px 0 }
+#tip .skl kbd { grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #ffcf7a; color: #2a1408; font: 700 14px 'Mali', sans-serif }
+#tip .skl b { font-size: 15px } #tip .skl em { font-style: normal; color: #ffcf7a; font-size: 13px }
+#tip .skl small { grid-column: 2 / 4; color: #fff8e8aa; font-size: 13px; line-height: 1.35 }
 #gear { max-height: 94vh; overflow-y: auto }
-#gear .ofs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px }
-#gear .of { height: 76px; display: grid; place-items: center; padding: 0; border-radius: 12px; background: #ffffff0d; border: 2px solid transparent; color: #ffffff40; font: 700 26px 'Mali', sans-serif; transition: background .15s, border-color .15s }
-#gear button.of { cursor: pointer } #gear button.of:hover { background: #ffffff1c }
-#gear .of.on { border-color: #ffcf7a; background: #ffcf7a1f }
-#gear .of svg { width: 60px; height: 60px }
 #loot { position: absolute; left: 50%; top: 20%; display: flex; gap: 16px; align-items: center; padding: 12px 28px 12px 18px; border-radius: 18px; background: #120c2ae6; border: 2px solid #ffcf7a; box-shadow: 0 10px 40px #000a; transform: translate(-50%, -16px) scale(.94); opacity: 0; transition: opacity .35s, transform .35s }
 #loot.on { opacity: 1; transform: translate(-50%, 0) }
-#loot svg { width: 72px; height: 72px } #loot small { display: block; color: #ffcf7a; font-size: 15px } #loot b { font-size: 24px }
+#loot img { width: 72px; height: 72px; border-radius: 12px } #loot small { display: block; color: #ffcf7a; font-size: 15px } #loot b { font-size: 24px }
 #gear dl { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 5px 12px; font-size: 14px }
 #gear dt { color: #fff8e8bb } #gear dd { font-weight: 700; text-align: right }
 
@@ -114,3 +103,73 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #quest.on { opacity: 1 }
 #quest b { padding: 6px 18px; border-radius: 99px; background: #120c2acc; border: 2px solid #ffcf7a88; font-size: 18px }
 #quest span { display: flex; gap: 8px; align-items: center; font-size: 16px }
+
+/* เลเวลกับ EXP ใต้แถบเลือด */
+#hp, #st { transition: width .5s }
+#ember { justify-self: start; display: flex; align-items: center; gap: 8px; margin-top: 2px; font-weight: 700; font-size: 18px; text-shadow: 0 2px 4px #000a; transition: opacity .3s }
+#ember.off { display: none }
+#ember b { padding: 0 10px; border-radius: 99px; background: #120c2acc; border: 2px solid #ffcf7a88; color: #ffe2a0; font-size: 15px }
+#ember i { width: 150px; height: 9px; border-radius: 5px; border: 2px solid #ffffff2a; background: linear-gradient(90deg, #ffd36a, #ff9a3c) 0 / var(--p, 0%) 100% no-repeat #0a0818cc }
+mark { text-shadow: none; padding: 0 9px; border-radius: 99px; background: #9cf07a; color: #10240a; font-size: 14px; font-weight: 700 } mark:empty { display: none }
+#ember u { color: #ffcf7a; text-decoration: none; opacity: 0; transition: opacity .4s }
+#ember.gain u { opacity: 1 }
+#ember.pop i { animation: pop .35s ease-out }
+@keyframes pop { 40% { box-shadow: 0 0 12px #ffc060 } }
+
+#foes { position: absolute; inset: 0; overflow: hidden }
+.foe { position: absolute; left: 0; top: 0; opacity: 0 }
+.foe i { display: block; height: 7px; border-radius: 4px; border: 1.5px solid #0a0818; background: linear-gradient(90deg, #ff5a4a var(--p, 100%), #0a0818cc 0) }
+.foe span { position: absolute; right: 0; bottom: 8px; font-weight: 700; font-size: 16px; text-shadow: 0 0 3px #000, 0 2px 4px #000 }
+
+/* หน้าอัพเลเวล */
+#gear button { font-family: inherit }
+#gear .tabs { display: flex; gap: 8px; margin-bottom: 14px }
+#gear .tabs button { flex: 1; padding: 8px; border: 0; border-radius: 12px; background: #ffffff0d; color: #fff8e8bb; font-size: 18px; font-weight: 700; cursor: pointer; transition: background .15s }
+#gear .tabs button:hover { background: #ffffff1c }
+#gear .tabs button.on { background: #ffcf7a; color: #2a1408; cursor: default }
+#gear .lv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px }
+#gear .lv div { padding: 8px 12px; border-radius: 12px; background: #ffffff0d }
+#gear .lv small { display: block; color: #fff8e8aa; font-size: 13px }
+#gear .lv b { font-size: 21px; color: #ffe2a0 } #gear .lv .pts b { color: #9cf07a }
+#gear .lv { grid-template-columns: 1fr 1.7fr 1fr } #gear .lv i { display: block; height: 5px; border-radius: 3px; background: linear-gradient(90deg, #ffd36a, #ff9a3c) 0 / var(--p) 100% no-repeat #ffffff14 }
+#gear u { text-decoration: none; color: #9cf07a } #gear u::before { content: '→ '; color: #fff8e888 }
+#gear .gr { display: grid; grid-template-columns: 1fr 36px 38px 36px; gap: 1px 6px; align-items: center; padding: 8px 0 }
+#gear .gr b { font-size: 17px } #gear .gr em { grid-row: 2; grid-column: 1; font-style: normal; font-size: 14px; color: #fff8e8bb }
+#gear .gr button, #gear .gr strong { grid-row: 1 / 3 }
+#gear .gr strong { text-align: center; font-size: 20px } #gear .gr strong.up { color: #9cf07a }
+#gear .gr button { width: 36px; height: 36px; padding: 0; border-radius: 10px; border: 2px solid #ffcf7a99; background: #ffcf7a1f; color: #ffe2a0; font-size: 20px; font-weight: 700; line-height: 1; cursor: pointer }
+#gear .gr button:hover { background: #ffcf7a55 }
+#gear button:disabled { opacity: .28; cursor: default }
+#gear .gr i { grid-column: 1 / 5; display: flex; height: 5px; margin-top: 4px; border-radius: 3px; background: #ffffff14; overflow: hidden }
+#gear .gr s { background: var(--c) } #gear .gr s.new { background: #9cf07a }
+#gear .ok { width: 100%; margin: 10px 0 12px; padding: 11px; border: 0; border-radius: 14px; background: #ffcf7a; color: #2a1408; font-size: 19px; font-weight: 700; cursor: pointer }
+#gear .ok:not(:disabled):hover { background: #ffe2a0 }
+#gear dl.one { grid-template-columns: 1fr auto }
+
+/* ช่องสวมใส่และกระเป๋า */
+#gear { user-select: none }
+.cell { position: relative; aspect-ratio: 1; border-radius: 12px; background: #07061a99; border: 2px solid #ffffff1c; box-shadow: inset 0 2px 10px #0008; transition: border-color .12s, box-shadow .12s }
+.it { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; cursor: grab; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--a) 60%, transparent) }
+.it img { width: 100%; height: 100%; display: block; pointer-events: none; transition: transform .15s }
+.it:hover img { transform: scale(1.08) } .it.gone { opacity: .2 }
+#gear .doll { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px }
+#gear .slot small { display: block; margin-bottom: 4px; text-align: center; font-size: 14px; color: #fff8e8bb }
+#gear .slot .cell { border-color: #ffcf7a88 }
+#gear .slot.can .cell { border-color: #ffe2a0; box-shadow: 0 0 16px #ffcf7a99 }
+#gear .over.cell, #gear .over .cell { border-color: #9cf07a; box-shadow: 0 0 18px #9cf07a88 }
+#gear .slot.nope { animation: nope .3s } @keyframes nope { 25% { transform: translateX(-6px) } 75% { transform: translateX(6px) } }
+#gear .bag { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px }
+#gear dl.sum { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: #ffffff0a } #gear dl.sum dd:nth-of-type(odd) { margin-right: 14px } #gear .sum .wide { grid-column: 2 / 5; text-align: left }
+.ghost { position: fixed; left: 0; top: 0; width: 76px; height: 76px; z-index: 30; pointer-events: none; filter: drop-shadow(0 10px 14px #000c) }
+#tip { position: absolute; width: 270px; padding: 12px 14px; border-radius: 16px; background: #120c2af5; border: 2px solid var(--a, #ffcf7a); box-shadow: 0 10px 36px #000b; opacity: 0; transition: opacity .12s; pointer-events: none }
+#tip.on { opacity: 1 }
+#tip header { display: flex; gap: 12px; align-items: center; margin-bottom: 10px } #tip header img { width: 58px; height: 58px; border-radius: 10px }
+#tip header small { display: block; font-size: 13px; color: #fff8e8aa } #tip header b { font-size: 18px; line-height: 1.25; color: #ffe2a0 }
+#tip dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; font-size: 15px } #tip dt { color: #fff8e8bb } #tip dd { font-weight: 700; text-align: right }
+#tip dd i { margin-left: 8px; font-style: normal; font-size: 13px } #tip .up { color: #9cf07a } #tip .down { color: #ff8a7a }
+#tip .skl { margin-top: 4px; border-top: 1px solid #ffffff1c }
+#gear .tabs mark { margin-left: 8px }
+#levelup { position: absolute; left: 50%; top: 19%; display: grid; justify-items: center; opacity: 0; transform: translateX(-50%); text-shadow: 0 0 22px #ff9a3c, 0 3px 8px #000 }
+#levelup.on { animation: lvup 2.8s ease-out }
+#levelup b { font-size: clamp(30px, 4.4vw, 58px); line-height: 1.2; color: #ffe2a0 } #levelup span { font-size: 26px; font-weight: 700 } #levelup em { font-style: normal; font-size: 20px; font-weight: 700; color: #9cf07a }
+@keyframes lvup { 0% { opacity: 0; transform: translateX(-50%) scale(.7) } 12% { opacity: 1; transform: translateX(-50%) scale(1.06) } 20%, 75% { opacity: 1; transform: translateX(-50%) } 100% { opacity: 0; transform: translate(-50%, -18px) } }

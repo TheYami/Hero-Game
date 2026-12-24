@@ -4,7 +4,7 @@ import { impCrowd } from './demons.ts'
 import type { Stage } from './foe.ts'
 import { impact, skillFx } from './fx.ts'
 import { collide } from './island.ts'
-import { STATS, type AimTarget, type Player } from './player.ts'
+import { type AimTarget, type Player } from './player.ts'
 import type { Clip } from './rig.ts'
 import { clay } from './sculpt.ts'
 
@@ -14,13 +14,26 @@ export const HORDE = {
   imp: { hp: 180, dmg: 10, reach: 1.9, wind: .72, speed: 4.2, leapWind: .95, leapDmg: 13 },
   brute: { hp: 1500, dmg: 24, reach: 3, wind: 1.05, speed: 2.9 },
 }
-type St = 'enter' | 'wait' | 'chase' | 'wind' | 'after' | 'stun' | 'fly' | 'down'
+/** ปีศาจที่หลงเหลือในซากเมือง: อ่อนกว่ากองทัพคืนนั้น เฝ้าจุดของตัวเอง · exp = EXP ที่ได้, sight = ระยะเห็น, leash = ไล่ไกลจากจุดเฝ้าได้แค่ไหน */
+export const RUINS = {
+  imp: { hp: 130, dmg: 12, reach: 1.9, wind: .8, speed: 3.6, leapWind: 1, leapDmg: 14, exp: 15 },
+  brute: { hp: 420, dmg: 26, reach: 3, wind: 1.15, speed: 2.7, exp: 100 },
+  sight: 7, leash: 13, rush: 2,
+  /** จุดเฝ้า: x, z, ตัวเล็กกี่ตัว, ตัวใหญ่กี่ตัว · ว่างไว้ = ซากเมืองปลอดภัย รอใส่ในด่านนอกเมือง */
+  posts: [] as [number, number, number, number][],
+}
+/** ที่ปลอดภัยรอบกองไฟ ปีศาจไม่เข้า */
+export interface Haven { x: number; z: number; r: number }
+/** แถบเลือดเหนือหัว: dmg = ดาเมจที่ฟันติดกัน */
+export interface FoeBar { at: THREE.Vector3; hp: number; dmg: number; big: boolean; fade: number }
+type St = 'rest' | 'back' | 'enter' | 'wait' | 'chase' | 'wind' | 'after' | 'stun' | 'fly' | 'down'
 type ClipName = 'Idle' | 'Walk' | 'Run' | 'Taunt' | 'Chop' | 'Pounce' | 'Hit' | 'Death'
 interface Baked { n: number; dur: number; loop: boolean; /** ระยะที่ก้าวได้ต่อรอบ (ขนาดตัว 1) */ dist: number; data: Float32Array }
 interface Mob {
   p: THREE.Vector3; v: THREE.Vector3; yaw: number; face: number; roll: number; rollV: number; hp: number; big: boolean; size: number; st: St; t: number; cool: number; side: number; home: number
   clip: ClipName; ct: number; rate: number; from: Float32Array; blend: number; blendT: number; pose: Float32Array
   kind: number; tint: THREE.Color; flash: number; gone: number; swing: number; bash: number; keys: Set<number>; /** นับถอยหลังก่อนโห่ */ cheer: number; leap: number; a: THREE.Vector3; b: THREE.Vector3; aim: AimTarget
+  max: number; /** จุดเฝ้า */ post: THREE.Vector3; /** เวลาที่ยังโชว์แถบเลือด */ bar: number; took: number
 }
 const ONCE: ClipName[] = ['Taunt', 'Chop', 'Pounce', 'Hit', 'Death'], M4 = new THREE.Matrix4()
 
@@ -28,6 +41,8 @@ export class Horde {
   mesh: THREE.InstancedMesh; mobs: Mob[] = []; /** ยังไม่ได้ลงสนาม */ reserve = 0
   private bake = {} as Record<ClipName, Baked>; private J: number; private tex: THREE.DataTexture; private fx: THREE.InstancedBufferAttribute; private lava = clay({ rim: 0x9ab4ff, rimK: .6, double: true, self: .16 }); private feed = 0; private hushT = 0; private spots: [number, number][] = []; private made = 0
   /** ตายไปแล้วกี่ตัว */ slain = 0
+  private kit: { imp: typeof HORDE.imp; brute: typeof HORDE.brute } = HORDE; private haven?: Haven; /** ล็อกเป้าอยู่: เกาะตัวเดิมจนกว่าจะล้ม */ hold = false; private held?: Mob
+  /** ล้มหนึ่งตัว */ onSlain: (at: THREE.Vector3, big: boolean) => void = () => {}
   constructor(private hero: Player, private stage: Stage) {
     const { rig, body, geo } = impCrowd(.0185); this.J = body.joints.length; const J = this.J, N = HORDE.cap
     // ---------- อบท่า ----------
@@ -66,12 +81,28 @@ export class Horde {
   get alive() { let n = 0; for (const m of this.mobs) if (this.up(m)) n++; return n }
   private up(m: Mob) { return m.st !== 'fly' && m.st !== 'down' }
   warm(v: boolean) { if (v && !this.mobs.length) { this.add(0, 6); this.mesh.visible = true; this.draw(0) } else if (!v) this.clear() }
-  clear() { this.mobs = []; this.reserve = this.coming = 0; this.gap = -1; this.mesh.count = 0; this.mesh.visible = false }
+  clear() { this.kit = HORDE; this.haven = this.held = undefined; this.mobs = []; this.reserve = this.coming = 0; this.gap = -1; this.mesh.count = 0; this.mesh.visible = false }
   /** ตั้งทัพใหม่ทั้งกอง ยืนเรียงแถวรอ */
   muster() {
     this.clear(); this.slain = this.made = 0; this.reserve = HORDE.total; this.feed = 0; this.mesh.visible = true
     for (const [x, z] of this.spots) { if (this.mobs.length >= HORDE.wave) break; this.add(x + (Math.random() - .5) * .4, z + (Math.random() - .5) * .4) }
   }
+  /** ซากเมือง: ปีศาจเฝ้าเป็นกลุ่ม ๆ ห่างจากกองไฟ */
+  scatter(haven: Haven) {
+    this.clear(); this.kit = RUINS; this.haven = haven; this.mesh.visible = true
+    for (const [x, z, imps, brutes] of RUINS.posts) for (let i = 0; i < imps + brutes; i++) {
+      const a = i / (imps + brutes) * 6.283 + x, m = this.add(x + Math.sin(a) * 1.7, z + Math.cos(a) * 1.7, i >= imps); m.st = 'rest'; m.cool = Math.random() * 4; collide(m.p, m.aim.r, this.stage.col); m.post.copy(m.p); m.yaw = m.face = a
+    }
+  }
+  get roaming() { return !!this.haven }
+  private safe(p: THREE.Vector3, pad = 0) { const s = this.haven!; return Math.hypot(p.x - s.x, p.z - s.z) < s.r + pad }
+  /** เห็นผู้เล่นแล้ว: ไล่ และปลุกพวกที่อยู่ใกล้ */
+  private wake(m: Mob, spread = true) {
+    if (m.st !== 'rest' && m.st !== 'back') return
+    m.st = 'chase'; m.cool = .5 + Math.random() * .9; m.side = Math.random() < .5 ? 1 : -1; m.leap = 0; impact.flash(new THREE.Vector3(m.p.x, m.size * 1.05, m.p.z), m.size * 1.1, 0xffc04a)
+    if (spread) { this.stage.sfx('tell', m.p, .5, m.big ? .5 : 1.1); for (const o of this.mobs) if (o.p.distanceTo(m.p) < 4.5) this.wake(o, false) }
+  }
+  bars(): FoeBar[] { return this.mobs.filter(m => m.bar > 0).map(m => ({ at: m.p.clone().setY(m.p.y + m.size * 1.22), hp: Math.max(0, m.hp) / m.max, dmg: m.took, big: m.big, fade: Math.min(1, m.bar * 2) })) }
   /** ตัวที่กำลังทยอยขึ้นมาในระลอกนี้ และเวลาพักก่อนระลอกถัดไป (-1 = ยังไม่นับ) */
   private coming = 0; private gap = -1
   private waves(dt: number) {
@@ -82,9 +113,9 @@ export class Horde {
   }
   charge() { for (const m of this.mobs) if (m.st === 'wait') { m.st = 'chase'; m.cool = .3 + Math.random() * 1.6 } }
   taunt() { for (const m of this.mobs) if (Math.random() < .75) m.cheer = .01 + Math.random() * .7 }
-  private add(x: number, z: number) {
-    const i = this.made++, big = i % Math.round(HORDE.total / HORDE.brutes) === 7, size = big ? 2.15 + Math.random() * .25 : 1.12 + Math.random() * .34, p = new THREE.Vector3(x, 0, z), h = this.hero.root.position, n = this.J * 12, tint = big ? new THREE.Color(1.5, .5, .42) : new THREE.Color().setHSL(.72 + Math.random() * .3, .3, .78)
-    const m: Mob = { p, v: new THREE.Vector3(), yaw: Math.atan2(h.x - x, h.z - z), face: 0, roll: 0, rollV: 0, hp: big ? HORDE.brute.hp : HORDE.imp.hp, big, size, st: 'wait', t: 0, cool: Math.random(), side: Math.random() < .5 ? 1 : -1, home: 2 + Math.random() * 3.4, clip: 'Idle', ct: Math.random() * 3, rate: 1, from: new Float32Array(n), blend: 1, blendT: .15, pose: new Float32Array(n), kind: 1 + i % 2, tint, flash: 0, gone: 0, swing: -1, bash: -1, keys: new Set(), cheer: 0, leap: 0, a: new THREE.Vector3(), b: new THREE.Vector3(), aim: { p, r: big ? .75 : .42 } }
+  private add(x: number, z: number, huge?: boolean) {
+    const i = this.made++, big = huge ?? i % Math.round(HORDE.total / HORDE.brutes) === 7, max = (big ? this.kit.brute : this.kit.imp).hp, size = big ? 2.15 + Math.random() * .25 : 1.12 + Math.random() * .34, p = new THREE.Vector3(x, 0, z), h = this.hero.root.position, n = this.J * 12, tint = big ? new THREE.Color(1.5, .5, .42) : new THREE.Color().setHSL(.72 + Math.random() * .3, .3, .78)
+    const m: Mob = { p, v: new THREE.Vector3(), yaw: Math.atan2(h.x - x, h.z - z), face: 0, roll: 0, rollV: 0, hp: max, max, post: p.clone(), bar: 0, took: 0, big, size, st: 'wait', t: 0, cool: Math.random(), side: Math.random() < .5 ? 1 : -1, home: 2 + Math.random() * 3.4, clip: 'Idle', ct: Math.random() * 3, rate: 1, from: new Float32Array(n), blend: 1, blendT: .15, pose: new Float32Array(n), kind: 1 + i % 2, tint, flash: 0, gone: 0, swing: -1, bash: -1, keys: new Set(), cheer: 0, leap: 0, a: new THREE.Vector3(), b: new THREE.Vector3(), aim: { p, r: big ? .75 : .42 } }
     m.face = m.yaw; this.mobs.push(m); if (this.reserve) this.reserve--; return m
   }
   /** กระโดดข้ามขอบเกาะขึ้นมาเสริมทัพ */
@@ -94,7 +125,7 @@ export class Horde {
     const m = this.add(x, z); m.st = 'enter'; m.t = 0; m.leap = .95 + Math.random() * .3; m.b.set(x, 0, z); m.a.set(Math.sin(a) * 28, -5, Math.cos(a) * 28); m.p.copy(m.a); m.yaw = m.face = a + Math.PI; this.play(m, 'Pounce', 0, .75 / m.leap)
   }
   targets(): AimTarget[] { return this.mobs.filter(m => this.up(m) && m.st !== 'enter').map(m => m.aim) }
-  nearest(max = 16) { const h = this.hero.root.position; let best: Mob | undefined, d = max; for (const m of this.mobs) { if (!this.up(m)) continue; const q = m.p.distanceTo(h) - (m.big ? 1 : 0); if (q < d) { d = q; best = m } } return best && { pos: best.p, focus: best.p.clone().setY(best.size * .8), hitR: best.aim.r } }
+  nearest(max = 16) { if (!this.hold) this.held = undefined; const keep = this.held; const h = this.hero.root.position; let best: Mob | undefined, d = max; for (const m of this.mobs) { if (!this.up(m)) continue; const q = m.p.distanceTo(h) - (m.big ? 1 : 0); if (q < d) { d = q; best = m } } if (keep && this.up(keep) && keep.p.distanceTo(h) < 24) best = keep; if (this.hold) this.held = best; return best && { pos: best.p, focus: best.p.clone().setY(best.size * .8), hitR: best.aim.r } }
   // ---------- ท่า ----------
   private play(m: Mob, c: ClipName, fade = .15, rate = 1, force = false) { m.rate = rate; if (m.clip === c && !force) return; m.from.set(m.pose); m.blend = 0; m.blendT = Math.max(.001, fade); m.clip = c; m.ct = this.bake[c].loop ? Math.random() * this.bake[c].dur : 0 }
   private sample(m: Mob, dt: number) {
@@ -105,10 +136,10 @@ export class Horde {
   /** โจมตีเป็นวง: คืนจำนวนที่โดน · force = แรงเหวี่ยงกระเด็น, key = ชุดการโจมตี (โดนชุดละครั้ง) */
   smite(at: THREE.Vector3, r: number, dmg: number, force: number, key: number) { let n = 0; for (const m of this.mobs) { if (!this.up(m) || m.keys.has(key)) continue; const dx = m.p.x - at.x, dz = m.p.z - at.z, d = Math.hypot(dx, dz); if (d - m.aim.r > r) continue; if (m.keys.size > 60) m.keys.clear(); m.keys.add(key); this.hurt(m, dmg, dx / (d || 1), dz / (d || 1), force * (1.15 - d / r * .4)); n++ } return n }
   private hurt(m: Mob, dmg: number, dx: number, dz: number, force: number) {
-    m.hp -= dmg; m.flash = .6; if (m.big || Math.random() < .22) impact.flash(new THREE.Vector3(m.p.x, .72 * m.size, m.p.z), m.big ? 2 : 1.3, 0xffd890)
+    m.hp -= dmg; m.flash = .6; if (this.haven) { this.wake(m); if (m.bar <= 1.9) m.took = 0; m.took += dmg; m.bar = m.hp > 0 ? 3.2 : 1 } if (m.big || Math.random() < .22) impact.flash(new THREE.Vector3(m.p.x, .72 * m.size, m.p.z), m.big ? 2 : 1.3, 0xffd890)
     if (m.hp <= 0) {
       const f = force * (m.big ? .6 : 1); m.st = 'fly'; m.t = 0; m.v.set(dx * f * (.7 + Math.random() * .6), 3.5 + f * (.35 + Math.random() * .4), dz * f * (.7 + Math.random() * .6)); m.rollV = -(3 + Math.random() * 8); m.face = m.yaw = Math.atan2(-dx, -dz); this.play(m, 'Death', .06, .8); this.slain++
-      this.hero.hp = Math.min(STATS.hp, this.hero.hp + (this.hero.weapon.leech ?? 0)); if (this.hushT <= 0) { this.hushT = .05; this.stage.sfx('die', m.p, m.big ? .5 : .28, m.big ? 1 : 1.5 + Math.random() * .7) } return
+      this.hero.hp = Math.min(this.hero.max.hp, this.hero.hp + (this.hero.weapon.leech ?? 0)); this.onSlain(m.p, m.big); if (this.hushT <= 0) { this.hushT = .05; this.stage.sfx('die', m.p, m.big ? .5 : .28, m.big ? 1 : 1.5 + Math.random() * .7) } return
     }
     m.v.set(dx * force * .25, 0, dz * force * .25); if (m.st !== 'enter' && (!m.big || m.st !== 'wind')) { m.st = 'stun'; m.t = 0; this.play(m, 'Hit', .04, m.big ? .7 : 1, true) }
   }
@@ -129,20 +160,31 @@ export class Horde {
     if (ai) {
       this.melee(); this.waves(dt)
       let busy = 0; for (const m of L) if (m.st === 'wind') busy++
-      const live = L.filter(m => this.up(m)), rush = live.length > 6 ? HORDE.rush : 2
+      const live = L.filter(m => this.up(m)), rush = this.haven ? RUINS.rush : live.length > 6 ? HORDE.rush : 2
       for (const m of live) { const was = m.st === 'wind'; this.think(m, dt, !h.dead && busy < rush); if (!was && m.st === 'wind') busy++ }
       // ไม่ซ้อนกันเอง และไม่ทับตัวเรา
       for (let i = 0; i < live.length; i++) { const a = live[i]; if (a.st === 'enter') continue; for (let j = i + 1; j < live.length; j++) { const b = live[j]; if (b.st === 'enter') continue; const dx = a.p.x - b.p.x, dz = a.p.z - b.p.z, R = (a.aim.r + b.aim.r) * 1.35, q = dx * dx + dz * dz; if (q >= R * R || q < 1e-6) continue; const d = Math.sqrt(q), k = (R - d) / d * .5, wa = a.big && !b.big ? .3 : b.big && !a.big ? 1.7 : 1; a.p.x += dx * k * wa; a.p.z += dz * k * wa; b.p.x -= dx * k * (2 - wa); b.p.z -= dz * k * (2 - wa) }
-        const dx = a.p.x - p.x, dz = a.p.z - p.z, d = Math.hypot(dx, dz) || .01, R = a.aim.r + .5; if (d < R && p.y < 1.5 && a.p.y < 1) { a.p.x = p.x + dx / d * R; a.p.z = p.z + dz / d * R } collide(a.p, a.aim.r, this.stage.col) }
+        const dx = a.p.x - p.x, dz = a.p.z - p.z, d = Math.hypot(dx, dz) || .01, R = a.aim.r + .5; if (d < R && p.y < 1.5 && a.p.y < 1) { a.p.x = p.x + dx / d * R; a.p.z = p.z + dz / d * R } if (this.haven) { const s = this.haven, hx = a.p.x - s.x, hz = a.p.z - s.z, q = Math.hypot(hx, hz) || .01; if (q < s.r) { a.p.x = s.x + hx / q * s.r; a.p.z = s.z + hz / q * s.r } } collide(a.p, a.aim.r, this.stage.col) }
     }
+    for (const m of L) m.bar -= dt
     for (const m of L) if (!this.up(m)) this.fall(m, dt); else if (m.st === 'wait') { m.face = Math.atan2(p.x - m.p.x, p.z - m.p.z); if (m.cheer > 0 && (m.cheer -= dt) <= 0) this.play(m, 'Taunt', .12, .8 + Math.random() * .4, true); else if (m.clip !== 'Taunt' || m.ct > this.bake.Taunt.dur) this.play(m, 'Idle', .25) }
     this.mobs = L.filter(m => m.gone < 1); this.draw(dt)
   }
   private think(m: Mob, dt: number, may: boolean) {
-    const h = this.hero, p = h.root.position, dx = p.x - m.p.x, dz = p.z - m.p.z, d = Math.hypot(dx, dz) || .01, S = m.big ? HORDE.brute : HORDE.imp, I = HORDE.imp; m.t += dt; m.cool -= dt; m.flash = Math.max(0, m.flash - dt * 7); m.p.x += m.v.x * dt; m.p.z += m.v.z * dt; m.v.multiplyScalar(Math.pow(.02, dt))
+    const h = this.hero, p = h.root.position, dx = p.x - m.p.x, dz = p.z - m.p.z, d = Math.hypot(dx, dz) || .01, S = m.big ? this.kit.brute : this.kit.imp, I = this.kit.imp; m.t += dt; m.cool -= dt; m.flash = Math.max(0, m.flash - dt * 7); m.p.x += m.v.x * dt; m.p.z += m.v.z * dt; m.v.multiplyScalar(Math.pow(.02, dt))
     const walk = (a: number, v: number) => { m.p.x += Math.sin(a) * v * dt; m.p.z += Math.cos(a) * v * dt; const c: ClipName = v > 1.8 ? 'Run' : 'Walk', b = this.bake[c]; this.play(m, c, .18, v / (b.dist / b.dur * m.size)) }
     if (m.st === 'enter') { const k = Math.min(1, m.t / m.leap); m.p.lerpVectors(m.a, m.b, k); m.p.y += Math.sin(k * Math.PI) * 5.5; if (k >= 1) { m.p.y = 0; m.st = 'chase'; m.cool = .4 + Math.random(); impact.dust(m.p, 4, 1.8, .5); if (m.big) { this.stage.shake(.35); this.stage.sfx('thud', m.p) } } return }
     if (m.st === 'wait') return
+    if (this.haven) {
+      const px = m.post.x - m.p.x, pz = m.post.z - m.p.z, away = Math.hypot(px, pz), seen = !h.dead && p.y < 4 && !this.safe(p, .6)
+      if ((m.st === 'rest' || (m.st === 'back' && away < 6)) && seen && d < RUINS.sight) this.wake(m)
+      else if (m.st === 'rest') { // เฝ้าจุดเดิม เดินวนบ้างยืนบ้าง
+        if (m.cool <= 0) { m.cool = 2.5 + Math.random() * 4; m.leap = Math.random() < .6 ? 1 : 0; m.t = 0; m.side = away > 1.6 ? Math.atan2(px, pz) : Math.random() * 6.283 }
+        if (m.leap && m.t < 1.7) { m.face = m.side; walk(m.face, .85) } else this.play(m, 'Idle', .25)
+        return
+      } else if (m.st === 'back') { m.face = Math.atan2(px, pz); if (away < .7 || m.t > 9) { m.st = 'rest'; m.cool = 1; m.hp = m.max; m.side = 1 } else walk(m.face, S.speed * .7); return }
+      else if (m.st === 'chase' && (!seen || away > RUINS.leash)) { m.st = 'back'; m.t = 0; return }
+    }
     if (m.st === 'chase') {
       m.face = Math.atan2(dx, dz); const near = S.reach * .85
       if (h.dead) { if (m.clip !== 'Taunt' && Math.random() < dt * .5) this.play(m, 'Taunt'); else if (m.clip !== 'Taunt' || m.ct > this.bake.Taunt.dur) this.play(m, 'Idle', .2) }
@@ -153,7 +195,7 @@ export class Horde {
       const w = m.leap ? I.leapWind : S.wind, k = m.t / w; if (k < .5) m.face = Math.atan2(dx, dz); if (m.leap && k > .5) { const v = m.leap / (w * .5); m.p.x += Math.sin(m.face) * v * dt; m.p.z += Math.cos(m.face) * v * dt; m.p.y = Math.sin(Math.min(1, (k - .5) * 2) * Math.PI) * .8 }
       if (k >= 1) { m.p.y = 0; m.st = 'after'; m.t = 0; this.stage.sfx('swing', m.p, .6, m.big ? .5 : .75); let a = Math.atan2(dx, dz) - m.face; a = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); if (m.big) { skillFx.pulse(m.p.clone().add(new THREE.Vector3(Math.sin(m.face) * 1.6, 0, Math.cos(m.face) * 1.6)), 1.8, 0xff4a2a); this.stage.shake(.2) } if (d < S.reach && a < 1 && p.y < 1.6) h.hurt(m.leap ? I.leapDmg : S.dmg, m.p, m.big ? 8 : 5) }
     } else if (m.st === 'after') { if (m.t > (m.big ? 1 : .7)) { m.st = 'chase'; m.cool = .5 + Math.random() * 1.6; m.side *= -1 } }
-    else if (m.st === 'stun' && m.t > (m.big ? .35 : .5)) m.st = 'chase'
+    else if (m.st === 'stun' && m.t > (m.big ? .35 : this.haven ? .4 : .5)) { m.st = 'chase'; if (this.haven) m.cool = Math.min(m.cool, .15) }
   }
   /** กระเด็นตีลังกา ตกกระแทก แล้วสลายเป็นถ่าน */
   private fall(m: Mob, dt: number) {

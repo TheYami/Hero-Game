@@ -301,7 +301,7 @@ export class KingSlime {
     const R = SS.slamR
     this.shockwave(at, R + .5, .35, new THREE.Color(1, .85, .5)); this.burst.emit(at.clone().setY(.3), 36, DUST, 7, true)
     let hit = false
-    if (this.active && !this.dead && !this.airborne && this.hp > 0 && Math.hypot(this.pos.x - at.x, this.pos.z - at.z) - this.hitR < R) { this.damage(SS.slamDmg); hit = true }
+    if (this.active && !this.dead && !this.airborne && this.hp > 0 && Math.hypot(this.pos.x - at.x, this.pos.z - at.z) - this.hitR < R) { this.damage(this.hero.slamDmg); hit = true }
     for (const m of [...this.minis]) if (m.state === 'crawl' && Math.hypot(m.g.position.x - at.x, m.g.position.z - at.z) < R + .5) { this.popMini(m); hit = true }
     if (hit) this.onHit()
   }

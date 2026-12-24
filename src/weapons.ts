@@ -1,7 +1,7 @@
 // อาวุธและสกิล: สกิล Q E R ผูกกับอาวุธที่สวมอยู่ เปลี่ยนอาวุธ = เปลี่ยนท่าฟันและชุดสกิล
 export type SkillKey = 'q' | 'e' | 'r'
 export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword'
-export interface Skill { name: string; cd: number; text: string; icon: SkillIcon }
+export interface Skill { name: string; cd: number; /** d = คิดดาเมจตามสเตตัส */ text: string | ((d: (n: number) => number) => string); icon: SkillIcon }
 /** ท่าฟัน: ช่วงดาบโดน (hits เป็นสัดส่วนของคลิป วัดจากความเร็วปลายดาบจริง) จบท่าที่ end */
 export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number; /** ความเร็วเฉพาะท่า */ rate?: number; /** คลื่นดาบ: มุมเอียง หรือ 'ground' = คลื่นไถพื้น */ wave?: number | 'ground' }
 export type WeaponId = 'swordShield' | 'greatsword'
@@ -64,8 +64,8 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
     ],
     skills: {
       q: { name: 'ยกโล่', cd: 5, icon: 'guard', text: `กันดาเมจได้ 1 ครั้งภายใน ${SWORD_SHIELD.guardTime} วิ` },
-      e: { name: 'พุ่งกระแทกโล่', cd: 8, icon: 'bash', text: `พุ่งไปข้างหน้า ดาเมจ ${SWORD_SHIELD.bashDmg} ทำให้บอสเสียท่าที่กำลังง้าง (ยกเว้นตอนลอยหรือคลุ้มคลั่ง) ระหว่างพุ่งไม่โดนดาเมจ` },
-      r: { name: 'กระโดดฟาดพื้น', cd: 20, icon: 'slam', text: `กระโดดไปหาเป้าแล้วฟาดลงพื้น ดาเมจ ${SWORD_SHIELD.slamDmg} รอบตัว ร่างแยกในวงแตกหมด ลอยอยู่ไม่โดนดาเมจ` },
+      e: { name: 'พุ่งกระแทกโล่', cd: 8, icon: 'bash', text: d => `พุ่งไปข้างหน้า ดาเมจ ${d(SWORD_SHIELD.bashDmg)} ทำให้บอสเสียท่าที่กำลังง้าง (ยกเว้นตอนลอยหรือคลุ้มคลั่ง) ระหว่างพุ่งไม่โดนดาเมจ` },
+      r: { name: 'กระโดดฟาดพื้น', cd: 20, icon: 'slam', text: d => `กระโดดไปหาเป้าแล้วฟาดลงพื้น ดาเมจ ${d(SWORD_SHIELD.slamDmg)} รอบตัว ร่างแยกในวงแตกหมด ลอยอยู่ไม่โดนดาเมจ` },
     },
   },
   greatsword: {
@@ -76,9 +76,9 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       { clip: '2H_Melee_Attack_Chop', hits: [[.4, .53]], end: .64, pitch: .7, dmg: 70 },
     ],
     skills: {
-      q: { name: 'หมุนดาบ', cd: 6, icon: 'spin', text: `หมุนตัวฟันรอบทิศ 2 รอบ รอบละ ${GREATSWORD.spin.dmg} โดนทุกตัวที่อยู่รอบ ๆ` },
-      e: { name: 'ฟันหนักชาร์จ', cd: 7, icon: 'heavy', text: `กดค้างเพื่อง้าง ยิ่งนานยิ่งแรง ${GREATSWORD.heavyMin}–${GREATSWORD.heavyTop} (เต็มที่ ${GREATSWORD.heavyMax} วิ) ปล่อยเพื่อฟาด` },
-      r: { name: 'แทงพุ่ง', cd: 14, icon: 'thrust', text: `พุ่งแทงทะลุเป็นแนวยาว ดาเมจ ${GREATSWORD.thrustDmg} ทุกตัวที่ผ่าน ระหว่างพุ่งไม่โดนดาเมจ` },
+      q: { name: 'หมุนดาบ', cd: 6, icon: 'spin', text: d => `หมุนตัวฟันรอบทิศ 2 รอบ รอบละ ${d(GREATSWORD.spin.dmg)} โดนทุกตัวที่อยู่รอบ ๆ` },
+      e: { name: 'ฟันหนักชาร์จ', cd: 7, icon: 'heavy', text: d => `กดค้างเพื่อง้าง ยิ่งนานยิ่งแรง ${d(GREATSWORD.heavyMin)}–${d(GREATSWORD.heavyTop)} (เต็มที่ ${GREATSWORD.heavyMax} วิ) ปล่อยเพื่อฟาด` },
+      r: { name: 'แทงพุ่ง', cd: 14, icon: 'thrust', text: d => `พุ่งแทงทะลุเป็นแนวยาว ดาเมจ ${d(GREATSWORD.thrustDmg)} ทุกตัวที่ผ่าน ระหว่างพุ่งไม่โดนดาเมจ` },
     },
   },
 }

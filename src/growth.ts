@@ -1,0 +1,71 @@
+// เลเวลและสเตตัส: ล้มปีศาจได้ EXP เต็มแล้วเลเวลอัพ ได้แต้มไปอัพสเตตัสที่กองไฟ ตายแล้วทำ EXP ของเลเวลนี้ตกไว้ตรงที่ตาย
+import * as THREE from 'three'
+import type { Bonus } from './gear.ts'
+import { softDot } from './look.ts'
+
+export type StatKey = 'vigor' | 'stamina' | 'power' | 'spirit' | 'flame'
+/** แต้มที่อัพแล้วของแต่ละค่า */
+export type Build = Partial<Record<StatKey, number>>
+/** ค่าที่ใช้จริงหลังคิดแต้ม · atk/skill = ตัวคูณดาเมจฟัน/สกิล, cool = ตัวคูณคูลดาวน์ */
+export interface Power { hp: number; st: number; atk: number; skill: number; cool: number; heal: number; flasks: number; /** สัดส่วนดาเมจที่กันได้ */ def: number; /** ตัวคูณ EXP ที่ได้ */ find: number }
+
+/** อัพได้สูงสุดค่าละกี่แต้ม และแต้มที่เริ่มได้ผลครึ่งเดียว */
+export const STAT_MAX = 30, STAT_SOFT = 15
+const curve = (n: number, per: number) => per * (Math.min(n, STAT_SOFT) + Math.max(0, n - STAT_SOFT) * .5)
+export const derive = (b: Build, g: Bonus = {}): Power => {
+  const n = (k: StatKey) => b[k] ?? 0
+  return {
+    hp: Math.round(100 + curve(n('vigor'), 8)) + (g.hp ?? 0), st: Math.round(100 + curve(n('stamina'), 5)) + (g.st ?? 0),
+    atk: 1 + curve(n('power'), .05) + (g.atk ?? 0), skill: 1 + curve(n('spirit'), .06) + (g.skill ?? 0), cool: 1 - n('spirit') * .01 - (g.cool ?? 0),
+    heal: Math.round(45 + curve(n('flame'), 4)) + (g.heal ?? 0), flasks: 3 + Math.min(4, Math.floor(n('flame') / 5)), def: g.def ?? 0, find: 1 + (g.find ?? 0),
+  }
+}
+const pct = (v: number) => `${Math.round(v * 100)}%`
+/** แถวในหน้าอัพเลเวล */
+export const GROWTH: { key: StatKey; name: string; color: string; show: [string, (p: Power) => string][] }[] = [
+  { key: 'vigor', name: 'พลังชีวิต', color: '#ff6a7a', show: [['เลือด', p => `${p.hp}`]] },
+  { key: 'stamina', name: 'ความอึด', color: '#8ae06a', show: [['สตามินา', p => `${p.st}`]] },
+  { key: 'power', name: 'พละกำลัง', color: '#ffb04a', show: [['ดาเมจฟัน', p => pct(p.atk)]] },
+  { key: 'spirit', name: 'จิตวิญญาณ', color: '#9ab4ff', show: [['สกิล', p => pct(p.skill)], ['คูลดาวน์', p => pct(p.cool)]] },
+  { key: 'flame', name: 'ไฟในกาย', color: '#ff8a5a', show: [['ยาฟื้น', p => `${p.heal}`], ['ยา', p => `${p.flasks} ขวด`]] },
+]
+/** แต้มที่ได้ต่อหนึ่งเลเวล */
+export const POINTS = 3
+/** แต้มที่ใช้ไปแล้ว */
+export const spentOf = (b: Build) => GROWTH.reduce((s, g) => s + (b[g.key] ?? 0), 0)
+/** เลเวลสูงสุด = แต้มพออัพทุกค่าเต็มพอดี */
+export const LEVEL_MAX = 1 + STAT_MAX * GROWTH.length / POINTS
+/** EXP ที่ต้องได้เพื่อขึ้นจากเลเวลนี้ไปเลเวลถัดไป */
+export const needOf = (level: number) => Math.round(120 * 1.15 ** (level - 1) / 5) * 5
+
+/** ถ่านไฟที่ลอยเข้าหาตัว และกองถ่านที่ทำตกไว้ตอนตาย */
+export class Cinders {
+  root = new THREE.Group(); pile = new THREE.Group()
+  private bits: { s: THREE.Sprite; t: number; dur: number; from: THREE.Vector3; mid: THREE.Vector3 }[] = []; private next = 0; private time = 0; private core: THREE.Mesh; private halo: THREE.Sprite; private beam: THREE.Mesh
+  constructor() {
+    const map = softDot(), mat = (o: number) => new THREE.SpriteMaterial({ map, color: new THREE.Color(1.6, .75, .22), transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending })
+    for (let i = 0; i < 40; i++) { const s = new THREE.Sprite(mat(.95)); s.visible = false; this.root.add(s); this.bits.push({ s, t: 0, dur: 1, from: new THREE.Vector3(), mid: new THREE.Vector3() }) }
+    this.core = new THREE.Mesh(new THREE.IcosahedronGeometry(.17, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, .9, .25) })); this.halo = new THREE.Sprite(mat(.6))
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(.05, .16, 5, 12, 1, true).translate(0, 2.5, 0), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'varying float vY; void main(){ float a = max(0., 1. - vY); gl_FragColor = vec4(vec3(1.5, .62, .16) * a * a * .55, 1.); }',
+    }))
+    this.pile.add(this.core, this.halo, this.beam); this.pile.visible = false; this.root.add(this.pile)
+  }
+  /** ปล่อยถ่านไฟ n ดวงจากจุดนี้ ลอยเข้าหาผู้เล่น */
+  release(at: THREE.Vector3, n: number) {
+    for (let i = 0; i < n; i++) { const b = this.bits[this.next++ % this.bits.length]; b.t = -.25 - i * .03; b.dur = .55 + Math.random() * .25; b.from.set(at.x, at.y + .5, at.z); b.mid.set(at.x + (Math.random() - .5) * 2.6, 1.4 + Math.random() * 1.3, at.z + (Math.random() - .5) * 2.6); b.s.scale.setScalar(.2 + Math.random() * .16); b.s.position.copy(b.from); b.s.visible = true }
+  }
+  drop(at?: THREE.Vector3) { this.pile.visible = !!at; if (at) this.pile.position.set(at.x, 0, at.z) }
+  update(dt: number, hero: THREE.Vector3) {
+    this.time += dt
+    for (const b of this.bits) {
+      if (!b.s.visible) continue; b.t += dt; const k = b.t / b.dur
+      if (k >= 1) { b.s.visible = false; continue }
+      if (k < 0) { b.s.position.lerp(b.mid, Math.min(1, dt * 7)); b.from.copy(b.s.position); continue }
+      const e = k * k; b.s.position.set(b.from.x + (hero.x - b.from.x) * e, b.from.y + (hero.y + .9 - b.from.y) * e + Math.sin(k * Math.PI) * .4, b.from.z + (hero.z - b.from.z) * e)
+    }
+    if (this.pile.visible) { const y = .75 + Math.sin(this.time * 2) * .08; this.core.position.y = this.halo.position.y = y; this.core.rotation.set(this.time, this.time * 1.4, 0); this.halo.scale.setScalar(1.5 + Math.sin(this.time * 5) * .18) }
+  }
+}

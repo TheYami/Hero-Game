@@ -9,13 +9,15 @@ import { Cape, HeroSkin, ornaments, OUTFITS, type Outfit } from './outfit.ts'
 import { collide, type Colliders } from './island.ts'
 import type { SfxName } from './sfx.ts'
 import { burntblade, dawnblade, divine } from './divine.ts'
+import type { Bonus, Piece } from './gear.ts'
+import { derive, type Build, type Power } from './growth.ts'
 import { DAWN, GREATSWORD as GS, SWORD_SHIELD as SS, WEAPON_MESHES, WEAPONS, type SkillKey, type Swing, type Weapon } from './weapons.ts'
 
 type State = 'move' | 'roll' | 'attack' | 'sit' | 'stand' | 'hurt' | 'heal' | 'dead' | 'guard' | 'block' | 'bash' | 'leap' | 'slam' | 'cast' | 'scene'
 const WALK = 3.2, RUN = 6.2, GRAV = 30, JUMP = 10.5
 export const RADIUS = .35
-/** ค่าพลังตัวละคร (ดาเมจและสตามินาตอนฟันอยู่ที่อาวุธ ดู weapons.ts) */
-export const STATS = { hp: 100, st: 100, flasks: 3, flaskHeal: 45, stRoll: 22, stJump: 8, stRegen: 48, rollInvuln: .5, slowMul: .45 }
+/** ค่าคงที่ของตัวละคร เลือด สตามินา ยา และตัวคูณดาเมจมาจากสเตตัส ดู growth.ts (ดาเมจและสตามินาตอนฟันอยู่ที่อาวุธ ดู weapons.ts) */
+export const STATS = { stRoll: 22, stJump: 8, stRegen: 48, rollInvuln: .5, slowMul: .45 }
 /** การพุ่งที่ชนแล้วทำดาเมจ (โล่กระแทก / แทงพุ่ง) */
 interface Dash { dmg: number; time: number; stop: boolean; stagger: boolean; speed: number; /** ทิ้งรอยแสงระเบิดตามหลัง */ rift?: boolean }
 /** การกระโดดฟาด: เวลาง้าง เวลารวม ความสูง รัศมีและดาเมจ · judge = เรียกดาบยักษ์ */
@@ -26,7 +28,8 @@ const ONCE = ['Lie_StandUp', 'Interact', 'Jump_Start', 'Dodge_Forward', '1H_Mele
 
 export class Player {
   root = new THREE.Group(); vel = new THREE.Vector3(); state: State = 'move'; grounded = true; blob: THREE.Mesh
-  hp = STATS.hp; st = STATS.st; flasks = STATS.flasks
+  /** ค่าพลังที่คิดจากสเตตัสแล้ว */
+  max: Power = derive({}); hp = this.max.hp; st = this.max.st; flasks = this.max.flasks
   /** เวลาที่ยังติดเมือก (วินาที) */
   slow = 0; /** พื้นลื่น: เวลาที่เหลือ */ slip = 0
   swingId = 0
@@ -50,7 +53,7 @@ export class Player {
   onSfx: (n: SfxName, pitch?: number) => void = () => {}
   private stepDist = 0
   /** ชุดที่สวม */
-  outfit: Outfit = OUTFITS.wanderer; skin: HeroSkin; cape: Cape; private deco: THREE.Object3D[] = []
+  outfit: Outfit = OUTFITS.wanderer; skin: HeroSkin; private helmSkin: HeroSkin; private caped = true; cape: Cape; private deco: THREE.Object3D[] = []
   /** เงาตามตัวตอนพุ่ง/กระโดด */
   ghosts = new THREE.Group(); private ghostList: { root: THREE.Object3D; nodes: THREE.Object3D[]; t: number }[] = []; private nodes: THREE.Object3D[] = []; private ghostMat: THREE.ShaderMaterial[] = []; private ghostT = 0; private gi = 0
   /** มุมกล้องกว้างขึ้นตอนใช้สกิล (องศา) main.ts เป็นคนอ่าน */
@@ -74,23 +77,33 @@ export class Player {
     // ท่าใหม่ต้องอบตอนกระดูกยังอยู่ท่าตั้งต้น
     const moves = bakeMoves(m); this.makeGhosts(g.scene)
     let base!: THREE.MeshStandardMaterial; m.traverse(o => { const x = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; if (x?.map) base ??= x })
-    this.skin = new HeroSkin(base); m.traverse(o => { const x = o as THREE.Mesh; if (x.isMesh) x.material = WEAPON_MESHES.includes(o.name) ? this.skin.blade : this.skin.body })
+    this.skin = new HeroSkin(base); m.traverse(o => { const x = o as THREE.Mesh; if (x.isMesh) x.material = WEAPON_MESHES.includes(o.name) ? this.skin.blade : this.skin.body }); this.helmSkin = new HeroSkin(base, this.skin); (m.getObjectByName('Knight_Helmet') as THREE.Mesh).material = this.helmSkin.body
     m.getObjectByName('Knight_Cape')!.visible = false; this.cape = new Cape(m); this.makeFlask(); m.getObjectByName('handslotr')!.add(dawnblade(), burntblade()); m.scale.setScalar(.72); this.root.add(m, this.dome.mesh)
     // เงาวงกลมใต้เท้า ช่วยกะระยะตอนกระโดดแบบเกมแพลตฟอร์ม
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(.42, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false })); this.blob.rotation.x = -Math.PI / 2
     this.mixer = new THREE.AnimationMixer(m)
     for (const c of [...g.animations, ...moves]) this.acts.set(c.name, this.mixer.clipAction(c))
     for (const k of ONCE) { const a = this.acts.get(k); if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true } }
-    this.setWeapon(WEAPONS.swordShield); this.wear(OUTFITS.wanderer)
+    this.setWeapon(WEAPONS.swordShield); this.wearSet(OUTFITS.wanderer)
     this.play('Idle', 0)
   }
-  /** สวมชุด: สีเกราะ ของประดับ ผ้าคลุม และสีเอฟเฟกต์สกิล */
-  wear(o: Outfit) {
-    this.outfit = o; this.skin.wear(o); this.cape.wear(o); this.dome.color.set(o.accent)
+  wearSet(o: Outfit) { this.wear({ helm: o, armor: o, cape: o }) }
+  /** สวมทีละชิ้น ผสมชุดกันได้ (null = ไม่ใส่) สีเอฟเฟกต์สกิลตามเกราะ */
+  wear(w: Record<Piece, Outfit | null>) {
+    const o = w.armor ?? OUTFITS.wanderer, helmet = this.model.getObjectByName('Knight_Helmet')!; this.outfit = o; this.skin.wear(o); this.dome.color.set(o.accent)
+    helmet.visible = !!w.helm; if (w.helm) this.helmSkin.wear(w.helm); this.caped = !!w.cape; if (w.cape) this.cape.wear(w.cape)
     for (const d of this.deco) { d.removeFromParent(); d.traverse(x => { const y = x as THREE.Mesh; if (y.isMesh) { y.geometry.dispose(); (y.material as THREE.Material).dispose() } }) }
-    const d = ornaments(o); this.model.getObjectByName('Knight_Helmet')!.add(d.head); this.model.getObjectByName('upperarmr')!.add(d.r); this.model.getObjectByName('upperarml')!.add(d.l); this.model.getObjectByName('hips')!.add(d.hips); this.deco = [d.head, d.r, d.l, d.hips]
+    const d = ornaments(o); if (w.helm && w.helm !== o) d.head = ornaments(w.helm).head; helmet.add(d.head); this.model.getObjectByName('upperarmr')!.add(d.r); this.model.getObjectByName('upperarml')!.add(d.l); this.model.getObjectByName('hips')!.add(d.hips); this.deco = [d.head, d.r, d.l, d.hips]
     for (const m of this.ghostMat) m.uniforms.uC.value.set(o.accent)
   }
+  /** แยกชิ้นส่วนไว้ถ่ายรูปไอคอน */
+  parts() {
+    const helm: THREE.Object3D[] = [], armor: THREE.Object3D[] = [], hats = new Set<THREE.Object3D>(); this.model.getObjectByName('Knight_Helmet')!.traverse(o => { hats.add(o) }); const skip = new Set<THREE.Object3D>([this.flask]); this.flask.traverse(o => { skip.add(o) })
+    for (const n of [...WEAPON_MESHES, 'Knight_Cape', 'Knight_Head']) this.model.getObjectByName(n)?.traverse(o => { skip.add(o) })
+    this.model.traverse(o => { if ((o as THREE.Mesh).isMesh && !skip.has(o)) (hats.has(o) ? helm : armor).push(o) }); return { helm, armor }
+  }
+  /** ยืนนิ่งหนึ่งเฟรม ผ้าคลุมทิ้งตัวแล้ว */
+  stillPose() { this.play('Idle', 0, 1, true); this.mixer.update(.01); this.root.updateMatrixWorld(true); for (let i = 0; i < 40; i++) this.cape.update(.04) }
   private makeFlask() {
     const glass = new THREE.MeshPhysicalMaterial({ color: 0xffe0b0, roughness: .05, clearcoat: 1, transparent: true, opacity: .5, depthWrite: false }), f = this.flask
     this.liquid = new THREE.Mesh(new THREE.SphereGeometry(.105, 20, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, .7, .16) })); this.liquid.position.y = .04
@@ -159,7 +172,12 @@ export class Player {
 
   place(p: THREE.Vector3, face: number) { this.root.position.copy(p); this.face = face; this.root.rotation.y = face; this.vel.set(0, 0, 0) }
   /** ฟื้นที่กองไฟ: เลือด สตามินา ยา เต็ม */
-  refill() { this.hp = STATS.hp; this.st = STATS.st; this.flasks = STATS.flasks; this.slow = 0; this.slip = 0; this.cd = { q: 0, e: 0, r: 0 } }
+  refill() { this.hp = this.max.hp; this.st = this.max.st; this.flasks = this.max.flasks; this.slow = 0; this.slip = 0; this.cd = { q: 0, e: 0, r: 0 } }
+  /** ใช้สเตตัสชุดนี้ */
+  grow(b: Build, gear: Bonus = {}) { this.max = derive(b, gear); this.hp = Math.min(this.hp, this.max.hp); this.st = Math.min(this.st, this.max.st); this.flasks = Math.min(this.flasks, this.max.flasks) }
+  /** คูลดาวน์เต็มของสกิล และดาเมจกระโดดฟาด หลังคิดสเตตัส */
+  cdOf(k: SkillKey) { return this.weapon.skills[k].cd * this.max.cool }
+  get slamDmg() { return Math.round(SS.slamDmg * this.max.skill) }
   respawn(p: THREE.Vector3, face: number) { this.refill(); this.place(p, face); this.state = 'move'; this.grounded = true; this.inv = 0; this.combo = 0; this.guardT = 0; this.play('Idle', 0, 1, true) }
 
   sit(at: THREE.Vector3, done?: () => void) {
@@ -187,6 +205,7 @@ export class Player {
       return false
     }
     if (this.state === 'scene') return false
+    dmg = Math.max(1, Math.round(dmg * (1 - this.max.def)))
     const w = this.weapon.ward; if (w && dmg < 20) { // เกราะองครักษ์: ตีเบา ๆ ไม่สะเทือน
       this.hp = Math.max(0, this.hp - dmg * w); this.inv = .25; this.onSfx('block', .8); impact.flash(this.root.position.clone().setY(1), 1.6, this.outfit.accent); if (this.hp > 0) return true
     } else this.hp = Math.max(0, this.hp - dmg * (w ?? 1))
@@ -202,7 +221,7 @@ export class Player {
   /** โดนลวก: เสียเลือดโดยไม่กระเด็น คืน true ถ้าโดน */
   scald(dmg: number) {
     if (this.state === 'dead' || this.state === 'scene' || this.state === 'leap' || this.dashing || (this.state === 'roll' && this.rollT < STATS.rollInvuln)) return false
-    this.hp = Math.max(0, this.hp - dmg); if (this.hp <= 0) { this.state = 'dead'; this.vel.set(0, 0, 0); this.play('Death_A', .1); this.onSfx('die') }
+    this.hp = Math.max(0, this.hp - dmg * (1 - this.max.def)); if (this.hp <= 0) { this.state = 'dead'; this.vel.set(0, 0, 0); this.play('Death_A', .1); this.onSfx('die') }
     return true
   }
 
@@ -226,7 +245,7 @@ export class Player {
       damp(.001)
       const hk = 1 - this.timer / this.dur; this.liquid.scale.setScalar(THREE.MathUtils.clamp(1 - (hk - .42) / .26, .01, 1)); this.vfx -= dt
       if (hk > .4 && this.vfx <= 0) { this.vfx = .05; const a = hk * 26; skillFx.motes(p.clone().add(new THREE.Vector3(Math.cos(a) * .6, .1 + (hk - .4) * 1.6, Math.sin(a) * .6)), 2, 0xffa040, .4, .06, .9, 1) }
-      if (!this.healed && this.timer < this.dur * .45) { this.healed = true; skillFx.motes(p.clone().setY(.8), 30, 0xffb050, 2.2, .4, 1.1, 1.6); skillFx.flash(p, 0xff9a40, 9); skillFx.pulse(p, 1.7, 0xffa040); this.hp = Math.min(STATS.hp, this.hp + STATS.flaskHeal); this.onSfx('heal') }
+      if (!this.healed && this.timer < this.dur * .45) { this.healed = true; skillFx.motes(p.clone().setY(.8), 30, 0xffb050, 2.2, .4, 1.1, 1.6); skillFx.flash(p, 0xff9a40, 9); skillFx.pulse(p, 1.7, 0xffa040); this.hp = Math.min(this.max.hp, this.hp + this.max.heal); this.onSfx('heal') }
       if (this.timer <= 0) this.state = 'move'
     }
     else if (this.state === 'roll') { this.rollT += dt; if (this.timer <= 0) this.state = 'move'; else damp(.25) }
@@ -267,7 +286,7 @@ export class Player {
       if (this.charging && !this.released && (!held('skillE') || this.holdT >= GS.heavyMax)) this.released = true
       if (this.holding) {
         if (this.holdT === 0) this.onSfx('chargeUp', 1.4)
-        this.holdT += dt; this.dmgNow = Math.round(GS.heavyMin + (GS.heavyTop - GS.heavyMin) * this.charge)
+        this.holdT += dt; this.dmgNow = Math.round((GS.heavyMin + (GS.heavyTop - GS.heavyMin) * this.charge) * this.max.skill)
         if (mv.len > .05) this.face = this.moveFace(mv, camYaw); else lockFace()
         this.cur?.setEffectiveTimeScale(0); this.vfx -= dt
         if (this.vfx <= 0 && this.blade) { this.vfx = .05; const b = this.blade.o.localToWorld(this.blade.b.clone()); skillFx.motes(b, 1 + Math.round(this.charge * 3), this.outfit.accent, .8, .5 + this.charge * .4, .5, 1); if (this.charge >= 1) impact.dust(p, 1, 2, .4) }
@@ -301,11 +320,11 @@ export class Player {
       else if (this.grounded && this.cd.q <= 0 && take('skillQ')) this.skill('q', mv.len > .05 ? this.face : undefined, aim)
       else if (this.grounded && this.cd.e <= 0 && take('skillE')) this.skill('e', mv.len > .05 ? this.face : undefined, aim)
       else if (this.grounded && this.cd.r <= 0 && take('skillR')) this.skill('r', mv.len > .05 ? this.face : undefined, aim)
-      else if (this.grounded && this.flasks > 0 && this.hp < STATS.hp && take('heal')) { this.flasks--; this.state = 'heal'; this.healed = false; this.dur = this.timer = 1.1; this.vfx = 0; this.play('X_Drink', .08, 1.18, true); this.onSfx('sit', 1.6) }
+      else if (this.grounded && this.flasks > 0 && this.hp < this.max.hp && take('heal')) { this.flasks--; this.state = 'heal'; this.healed = false; this.dur = this.timer = 1.1; this.vfx = 0; this.play('X_Drink', .08, 1.18, true); this.onSfx('sit', 1.6) }
       else if (this.grounded) { const h = Math.hypot(this.vel.x, this.vel.z); this.play(h > 4.4 ? 'Running_A' : h > .5 ? 'Walking_A' : this.weapon.idle, .2, h > 4.4 ? Math.max(1, h / RUN) : Math.max(.7, h / WALK)) }
       else if (this.vel.y < 0) this.play('Jump_Idle', .25)
     }
-    if (this.stDelay <= 0 && this.state !== 'attack' && this.state !== 'roll') this.st = Math.min(STATS.st, this.st + STATS.stRegen * dt * (this.state === 'heal' ? .4 : 1))
+    if (this.stDelay <= 0 && this.state !== 'attack' && this.state !== 'roll') this.st = Math.min(this.max.st, this.st + STATS.stRegen * dt * (this.state === 'heal' ? .4 : 1))
     // แรงโน้มถ่วงลอยตัวนิดหน่อยที่จุดสูงสุด ให้ฟีลกระโดดแบบเกมแพลตฟอร์ม
     if (!this.grounded && this.state !== 'leap') { const g = this.vel.y > 0 && this.vel.y < 3 ? GRAV * .55 : GRAV; this.vel.y -= g * dt }
     // พุ่งเร็วมากแบ่งก้าวย่อย จะได้ไม่ทะลุบ้านกับกำแพง
@@ -343,7 +362,7 @@ export class Player {
     this.fov = Math.max(0, this.fov - this.fov * 6 * dt)
     // ขวดยาในมือแทนดาบตอนดื่ม
     const drink = this.state === 'heal'; if (drink !== this.flask.visible) { this.flask.visible = drink; const w = this.model.getObjectByName(this.weapon.show[0]); if (w) w.visible = !drink }
-    this.cape.mesh.visible = this.root.visible; this.cape.update(dt)
+    this.cape.mesh.visible = this.root.visible && this.caped; this.cape.update(dt)
     this.grass -= dt
     if (this.grounded && this.grass <= 0 && (this.state === 'roll' || this.bashing)) { this.grass = .05; impact.dust(p, 2, 1.2, .5) }
   }
@@ -361,7 +380,7 @@ export class Player {
   private endAttack() { this.state = 'move'; this.combo = 0; this.charging = false; this.released = true; this.cur?.setEffectiveTimeScale(1) }
   /** ใช้สกิลตามอาวุธที่สวม */
   private skill(k: SkillKey, want?: number, aim?: THREE.Vector3) {
-    this.cd[k] = this.weapon.skills[k].cd
+    this.cd[k] = this.cdOf(k)
     if (this.weapon.id === 'dawnblade') { if (k === 'q') this.volley(want, aim); else if (k === 'e') this.riftDash(want, aim); else this.leap(want, aim, JUDGE) }
     else if (this.weapon.id === 'swordShield') { if (k === 'q') this.guard(); else if (k === 'e') this.bash(want, aim); else this.leap(want, aim) }
     else { if (k === 'q') this.spin(); else if (k === 'e') this.heavy(want, aim); else this.thrust(want, aim) }
@@ -382,7 +401,7 @@ export class Player {
   /** R แทงพุ่งทะลุ */
   private thrust(want?: number, aim?: THREE.Vector3) {
     this.aimAt(want, aim, GS.thrustRange)
-    this.dash = { dmg: GS.thrustDmg, time: GS.thrustTime, stop: false, stagger: false, speed: GS.thrustSpeed }
+    this.dash = { dmg: Math.round(GS.thrustDmg * this.max.skill), time: GS.thrustTime, stop: false, stagger: false, speed: GS.thrustSpeed }
     this.state = 'bash'; this.bashT = -GS.thrustWind; this.bashId++; this.timer = .82; this.vel.set(0, 0, 0)
     this.play('X_Thrust', .04, 1, true); this.onSfx('guard', .8)
   }
@@ -394,7 +413,7 @@ export class Player {
   }
   /** เริ่มท่าฟัน (ทั้งคอมโบและท่าสกิล) */
   private startSwing(sw: Swing, speed: number, combo: boolean) {
-    this.sw = sw; this.atkSpeed = speed; this.atkCombo = combo; this.hitIdx = 0; this.dmgNow = sw.dmg; this.struck = false; this.charging = false; this.released = true
+    this.sw = sw; this.atkSpeed = speed; this.atkCombo = combo; this.hitIdx = 0; this.dmgNow = Math.round(sw.dmg * (combo ? this.max.atk : this.max.skill)); this.struck = false; this.charging = false; this.released = true
     this.swingId++; this.state = 'attack'; this.queued = false; this.sounded = false; this.atkT = 0; this.atkLen = this.clipLen(sw.clip)
     this.play(sw.clip, .05, speed, true)
   }
@@ -407,7 +426,7 @@ export class Player {
   /** E พุ่งกระแทกโล่ไปทางเป้า */
   private bash(want?: number, lock?: THREE.Vector3) {
     this.aimAt(want, lock, SS.bashRange)
-    this.dash = { dmg: SS.bashDmg, time: SS.bashTime, stop: true, stagger: true, speed: SS.bashSpeed }
+    this.dash = { dmg: Math.round(SS.bashDmg * this.max.skill), time: SS.bashTime, stop: true, stagger: true, speed: SS.bashSpeed }
     this.state = 'bash'; this.bashT = -SS.bashWind; this.bashId++; this.timer = .62; this.vel.set(0, 0, 0)
     this.play('X_Bash', .04, 1, true); this.onSfx('guard', .8)
   }

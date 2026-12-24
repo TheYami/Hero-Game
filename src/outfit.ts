@@ -52,7 +52,9 @@ export class HeroSkin {
   glow = { value: new THREE.Color(0) }
   body: THREE.MeshStandardMaterial; blade: THREE.MeshStandardMaterial
   private src: CanvasImageSource; private cache = new Map<string, ReturnType<typeof paint>>()
-  constructor(base: THREE.MeshStandardMaterial) {
+  /** share = ใช้เวลาและแสงวาบร่วมกับอีกผิว */
+  constructor(base: THREE.MeshStandardMaterial, share?: HeroSkin) {
+    if (share) { this.u.uTime = share.u.uTime; this.u.uFlash = share.u.uFlash; this.cache = share.cache }
     this.src = base.map!.image as CanvasImageSource
     const mk = (blade: boolean) => {
       const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1, metalness: 1, envMapIntensity: 1.5 })
@@ -196,10 +198,4 @@ export class Cape {
     }
     const P = this.mesh.geometry.attributes.position as THREE.BufferAttribute; p.forEach((q, i) => P.setXYZ(i, q.x, q.y, q.z)); P.needsUpdate = true; this.mesh.geometry.computeVertexNormals()
   }
-}
-
-/** รูปหมวกเล็ก ๆ ของชุดสำหรับหน้าเลือกชุด */
-export function outfitSvg(o: Outfit) {
-  const c = (n: number) => '#' + n.toString(16).padStart(6, '0'), deco = o.helm === 'horns' ? `<path d="M10 17C3 15 3 8 6 3c1 6 3 8 7 9zM38 17c7-2 7-9 4-14-1 6-3 8-7 9z" fill="${c(o.trim[1])}"/>` : o.helm === 'wings' ? `<path d="M10 22C2 20 1 12 3 5l8 9zM38 22c8-2 9-10 7-17l-8 9z" fill="#fff"/><ellipse cx="24" cy="5" rx="9" ry="2.4" fill="none" stroke="${c(o.accent)}" stroke-width="2"/>` : o.helm === 'crown' ? `<path d="M10 18 7 3l7 8 4-10 6 9 6-9 4 10 7-8-3 15z" fill="${c(o.accent)}"/>` : `<path d="M22 8c0-6 8-7 14-3-5 0-8 2-9 5z" fill="${c(o.cloth[1])}"/>`
-  return `<svg viewBox="0 0 48 48"><path d="M8 46c0-9 7-12 16-12s16 3 16 12z" fill="${c(o.cape.out)}"/>${deco}<path d="M24 9c-9 0-13 6-13 15 0 8 5 14 13 14s13-6 13-14c0-9-4-15-13-15z" fill="${c(o.steel[1])}"/><path d="M14 21h20v4c0 3-4 4-10 4s-10-1-10-4z" fill="#0d0a18"/><path d="M24 9v12" stroke="${c(o.trim[1])}" stroke-width="2.4"/>${o.eyes ? `<circle cx="20" cy="24.5" r="1.8" fill="${c(o.eyes)}"/><circle cx="28" cy="24.5" r="1.8" fill="${c(o.eyes)}"/>` : ''}</svg>`
 }

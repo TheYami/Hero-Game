@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { Actor } from './actor.ts'
 import { DemonKing, KING, type Stage } from './foe.ts'
-import { Horde } from './horde.ts'
+import type { Horde } from './horde.ts'
 import { impact, skillFx, spiritMat } from './fx.ts'
 import type { Hud } from './hud.ts'
 import { flush, gate, tapped } from './input.ts'
@@ -20,7 +20,7 @@ type Script = Generator<Step, void, void>
 export interface Shot { p0: THREE.Vector3; p1: THREE.Vector3; l0: THREE.Vector3; l1: THREE.Vector3; t: number; dur: number; fov: number }
 export interface Prey { pos: THREE.Vector3; focus: THREE.Vector3; hitR: number }
 export interface StoryEnv {
-  scene: THREE.Scene; hero: Player; hud: Hud; sfx: Sfx; kingdom: Kingdom; stage: Stage
+  scene: THREE.Scene; hero: Player; hud: Hud; sfx: Sfx; kingdom: Kingdom; stage: Stage; horde: Horde
   setZone: (z: StoryZone) => void; omen: () => void; aimCam: (yaw?: number) => void; /** ใส่/ถอดพลังองครักษ์ */ power: (v: boolean) => void; shake: (v: number) => void
   save: (c: Chapter) => void; ending: () => void
 }
@@ -45,7 +45,7 @@ export class Story {
   constructor(e: StoryEnv) {
     this.e = e; const mk = (k: keyof typeof FOLK) => { const a = new Actor(makeFolk(k), FOLK[k].scale, { eye: k === 'child' ? 1.29 : 1.25, mood: FOLK[k].mood }).addTo(e.scene); this.cast.push(a); return a }
     this.princess = mk('princess'); this.baker = mk('baker'); this.child = mk('child'); this.guard = mk('oldGuard'); this.goddess = mk('goddess')
-    this.horde = new Horde(e.hero, e.stage); e.scene.add(this.horde.mesh)
+    this.horde = e.horde
     this.king = new DemonKing(e.hero, e.stage); this.king.addTo(e.scene)
     const ball = new THREE.SphereGeometry(1, 40, 28); this.orbMat = spiritMat(0xff2a4a); this.orb = new THREE.Mesh(ball, this.orbMat); this.blastMat = spiritMat(0xff6a2a); this.blastMat.side = THREE.DoubleSide; this.blast = new THREE.Mesh(ball, this.blastMat); e.scene.add(this.orb, this.blast)
     const lens = new THREE.Shape(); lens.moveTo(-1, .1); lens.quadraticCurveTo(0, .55, 1, -.35); lens.quadraticCurveTo(0, -.45, -1, .1); const slit = new THREE.Shape(); slit.ellipse(.05, .02, .1, .33, 0, Math.PI * 2, false, 0)
