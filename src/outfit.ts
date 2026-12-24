@@ -127,8 +127,8 @@ export class Cape {
   private readonly C = 9; private readonly R = 11; private p: THREE.Vector3[] = []; private o: THREE.Vector3[] = []; private len = .8; private fresh = true; private acc = 0; private t = 0
   private u = { uOut: { value: new THREE.Color() }, uIn: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uTat: { value: 0 } }
   private hips: THREE.Object3D; private chest: THREE.Object3D
-  constructor(model: THREE.Object3D, private S = .72) {
-    this.hips = model.getObjectByName('hips')!; this.chest = model.getObjectByName('chest')!
+  constructor(model: THREE.Object3D, private S = .72, pin?: THREE.Object3D) {
+    this.hips = model.getObjectByName('hips')!; this.chest = pin ?? model.getObjectByName('chest')!
     const g = new THREE.BufferGeometry(), idx: number[] = [], uv: number[] = []
     for (let r = 0; r < this.R; r++) for (let c = 0; c < this.C; c++) { this.p.push(new THREE.Vector3()); this.o.push(new THREE.Vector3()); uv.push(c / (this.C - 1), r / (this.R - 1)); if (r < this.R - 1 && c < this.C - 1) { const i = r * this.C + c; idx.push(i, i + this.C, i + 1, i + 1, i + this.C, i + this.C + 1) } }
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.p.length * 3), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx)

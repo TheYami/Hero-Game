@@ -3,11 +3,14 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { hash, makeIsland, noise, type Colliders, type Tick } from './island.ts'
 import { Flame, rimAll, softDot } from './look.ts'
-import { Grove, rock } from './nature.ts'
+import { Grove, rock, wind } from './nature.ts'
 
 export const KINGDOM_R = 25
 export const FOUNTAIN = new THREE.Vector3(0, 0, 2)
 export const CASTLE_Z = -15
+/** กองเถ้าหน้าปราสาท ที่ที่อัศวินฟื้นขึ้นมา และเป็นกองไฟพักหลังจากนั้น */
+export const PYRE = new THREE.Vector3(0, 0, -5.4)
+export type KingdomState = 'day' | 'siege' | 'ruins'
 
 /** ชุดก่อสร้าง: เก็บชิ้นส่วนทุกชิ้นลงสีที่จุดยอด แล้วรวมเป็นก้อนเดียว */
 class Kit {
@@ -81,16 +84,16 @@ const banner = (c1: number, c2: number, w: number, h: number) => new THREE.Shade
 })
 
 export function buildKingdom() {
-  const root = new THREE.Group(), day = new THREE.Group(), night = new THREE.Group(), col: Colliders = { circles: [[0, 0, -(KINGDOM_R - 1)]], boxes: [[-26, -30, 26, CASTLE_Z + .1]] }, dayT: Tick[] = [], nightT: Tick[] = [], dot = softDot(); root.add(day, night)
+  const root = new THREE.Group(), day = new THREE.Group(), night = new THREE.Group(), wreck = new THREE.Group(), after = new THREE.Group(), col: Colliders = { circles: [[0, 0, -(KINGDOM_R - 1)]], boxes: [[-26, -30, 26, CASTLE_Z + .1]] }, dayT: Tick[] = [], nightT: Tick[] = [], afterT: Tick[] = [], dot = softDot(); root.add(day, night, wreck, after); let wreckMat!: THREE.MeshStandardMaterial, winMat!: THREE.MeshStandardMaterial
   root.add(makeIsland({ R: KINGDOM_R, seed: 3, clumps: 21000, flowers: 1100, dark: 0x3d8f4a, mid: 0x62b04c, light: 0xa4d45c, soil: 0xa8906c, dirt: (x, z) => Math.max(0, 1.5 - Math.max(0, Math.hypot(x, z - 2) - 6.6) * .8, 1.4 - Math.max(0, Math.abs(x) - 1.9) * .9, z < CASTLE_Z + 3.4 ? 1.4 : 0) }, 14))
-  const stone = cobble(), ground = (g: THREE.BufferGeometry, y: number) => { const p = g.attributes.position, uv: number[] = []; for (let i = 0; i < p.count; i++) uv.push(p.getX(i) / 3.4, p.getZ(i) / 3.4); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: stone, roughness: .95 })); m.position.y = y; m.receiveShadow = true; root.add(m) }
+  const stone = cobble(), paved: THREE.MeshStandardMaterial[] = [], ground = (g: THREE.BufferGeometry, y: number) => { const p = g.attributes.position, uv: number[] = []; for (let i = 0; i < p.count; i++) uv.push(p.getX(i) / 3.4, p.getZ(i) / 3.4); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: stone, roughness: .95 })); m.position.y = y; m.receiveShadow = true; paved.push(m.material as THREE.MeshStandardMaterial); root.add(m) }
   ground(new THREE.CircleGeometry(6.7, 64).rotateX(-Math.PI / 2).translate(0, 0, 2), .035); ground(new THREE.PlaneGeometry(3.6, 36, 1, 1).rotateX(-Math.PI / 2).translate(0, 0, 3), .03); ground(new THREE.PlaneGeometry(9, 4.4).rotateX(-Math.PI / 2).translate(0, 0, CASTLE_Z + 1.9), .034)
 
   // ---------- บ้าน ปราสาท สองสภาพ ----------
   const HOUSES: [number, number, number, number, number, number][] = [[-10.6, 6.4, Math.PI / 2 - .2, 4.4, 3.6, 0xd8563c], [-11.4, -.6, Math.PI / 2 + .1, 4, 3.4, 0x4a8ed0], [10.8, 6, -Math.PI / 2 + .2, 4.4, 3.6, 0x5aa85a], [11.6, -1.4, -Math.PI / 2 - .1, 4, 3.4, 0xe0903a], [-7.4, 14.6, 2.45, 4.2, 3.4, 0x9a6ad0], [7.6, 14.4, -2.45, 4.2, 3.4, 0xd8563c], [-15.6, -8.2, 1.1, 3.8, 3.2, 0xe0a83a], [15.6, -8.4, -1.1, 3.8, 3.2, 0x4a8ed0], [-17.4, 9.6, 1.9, 3.8, 3.2, 0x5aa85a], [17.4, 9.4, -1.9, 3.8, 3.2, 0x9a6ad0]]
   for (const ruin of [false, true]) {
     const k = new Kit(), w = new Kit(); HOUSES.forEach(([x, z, r, a, d, c], i) => house(k, w, x, z, r, a, d, c, i, ruin)); castle(k, w, ruin)
-    const m = k.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, color: ruin ? 0x5a4640 : 0xffffff, envMapIntensity: .6, side: THREE.DoubleSide })), wm = new THREE.Mesh(mergeGeometries(w.parts), new THREE.MeshStandardMaterial({ color: ruin ? 0x1a0a06 : 0x9fd4f4, roughness: .15, emissive: ruin ? 0xff5a14 : 0x000000, emissiveIntensity: 1.6 })); (ruin ? night : day).add(m, wm)
+    const m = k.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, color: ruin ? 0x5a4640 : 0xffffff, envMapIntensity: .6, side: THREE.DoubleSide })), wm = new THREE.Mesh(mergeGeometries(w.parts), new THREE.MeshStandardMaterial({ color: ruin ? 0x1a0a06 : 0x9fd4f4, roughness: .15, emissive: ruin ? 0xff5a14 : 0x000000, emissiveIntensity: 1.6 })); if (ruin) { wreckMat = m.material as THREE.MeshStandardMaterial; winMat = wm.material as THREE.MeshStandardMaterial } (ruin ? wreck : day).add(m, wm)
   }
   for (const [x, z] of HOUSES) col.circles.push([x, z, 2.5])
 
@@ -135,18 +138,48 @@ export function buildKingdom() {
   const smokeMat = new THREE.SpriteMaterial({ map: dot, color: 0x1a0f12, transparent: true, opacity: .4, depthWrite: false }), puffs: { s: THREE.Sprite; x: number; z: number; y: number; k: number }[] = []
   for (let i = 0; i < 36; i++) { const f = fires[i % fires.length], q = new THREE.Sprite(smokeMat); night.add(q); puffs.push({ s: q, x: f[0], z: f[1], y: f[2] + f[3] * 1.6, k: Math.random() }) } nightT.push((dt, t) => puffs.forEach((p, i) => { p.k = (p.k + dt * .13) % 1; p.s.position.set(p.x + p.k * 3 + Math.sin(t * .6 + i) * .5, p.y + p.k * 9, p.z + Math.sin(i) * p.k * 2); p.s.scale.setScalar((1.5 + p.k * 5) * Math.min(1, p.k * 6) * Math.min(1, (1 - p.k) * 3)) }))
 
+  // ---------- ซากเมืองยามเช้า: เถ้าโปรย ควันจาง และกองเถ้าที่กลายเป็นกองไฟพัก ----------
+  drift(after, afterT, 230, 0xd8d2d0, .1, -.38, false); drift(after, afterT, 46, 0xff9a4a, .09, .5, true)
+  const wisp = new THREE.SpriteMaterial({ map: dot, color: 0x6a6068, transparent: true, opacity: .16, depthWrite: false }), wisps: { s: THREE.Sprite; f: typeof fires[number]; k: number }[] = []
+  for (let i = 0; i < 25; i++) { const q = new THREE.Sprite(wisp); after.add(q); wisps.push({ s: q, f: fires[[1, 3, 7, 11, 13][i % 5]], k: (i / 25 * 3.1) % 1 }) } afterT.push((dt, t) => wisps.forEach((p, i) => { p.k = (p.k + dt * .07) % 1; p.s.position.set(p.f[0] + p.k * 3.4 + Math.sin(t * .4 + i) * .4, p.f[2] + .6 + p.k * 11, p.f[1] + Math.sin(i) * p.k * 2); p.s.scale.setScalar((.9 + p.k * 4.6) * Math.min(1, p.k * 5) * Math.min(1, (1 - p.k) * 2.5)) }))
+  const rb = new Kit().at(0, 0, 0); for (let i = 0; i < 62; i++) { const a = hash(i, 80) * 6.283, r = 5 + hash(i, 81) * 13, x = Math.sin(a) * r, z = Math.cos(a) * r; if (Math.abs(x) < 2.2 || Math.hypot(x - PYRE.x, z - PYRE.z) < 3.4 || z < CASTLE_Z + 1) continue; const q = .12 + hash(i, 82) * .32; if (i % 3) rb.box(q * 1.5, q, q * 1.2, i % 2 ? STONE2 : WALL, [x, q * .35, z], [hash(i, 83), hash(i, 84) * 6, hash(i, 85)]); else rb.box(.14, .14, 1 + hash(i, 86) * 1.3, 0x2a1c16, [x, .12, z], [hash(i, 83) * .2, hash(i, 84) * 6, 0]) }
+  after.add(rb.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, color: 0xa89c94 })))
+  // กองเถ้า: เนินขรุขระกับฟืนไหม้และดาบเก่าปักอยู่
+  const pile = new THREE.Group(); pile.position.copy(PYRE); after.add(pile)
+  const ag = new THREE.CircleGeometry(1, 72, 0, Math.PI * 2), seg: number[] = [], ai: number[] = []; ag.dispose(); const RN = 22, SN = 72; for (let r = 0; r <= RN; r++) for (let i = 0; i <= SN; i++) { const u = r / RN, a = i / SN * Math.PI * 2, R = 1.75 * u * (1 + Math.sin(a * 3 + 1) * .08 + Math.sin(a * 7) * .04), x = Math.cos(a) * R, z = Math.sin(a) * R; seg.push(x, .46 * Math.pow(1 - u, 1.15) * (1 + (noise(x * 2.2 + 9, z * 2.2) - .5) * .9) + (noise(x * 8 + 4, z * 8) - .5) * .09 * (1 - u) + .045 * (1 - u * u), z); if (r < RN && i < SN) { const q = r * (SN + 1) + i; ai.push(q, q + 1, q + SN + 1, q + 1, q + SN + 2, q + SN + 1) } }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3)); pg.setIndex(ai); pg.computeVertexNormals(); const coal = { value: 1 }
+  const pm = new THREE.MeshStandardMaterial({ color: 0x67656f, roughness: 1, envMapIntensity: .4, side: THREE.DoubleSide }); pm.onBeforeCompile = sh => { sh.uniforms.uCoal = coal; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vA;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvA = position;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vA; uniform float uCoal; float qh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); } float qn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(qh(i), qh(i+vec2(1,0)), f.x), mix(qh(i+vec2(0,1)), qh(i+vec2(1,1)), f.x), f.y); }`)
+    .replace('#include <map_fragment>', '#include <map_fragment>\n float an = qn(vA.xz * 5.) * .6 + qn(vA.xz * 17.) * .4; diffuseColor.rgb *= .55 + an * .75;')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n float er = 1. - smoothstep(.1, 1.1, length(vA.xz)); totalEmissiveRadiance += vec3(1.7, .36, .05) * smoothstep(.62, .85, an + er * .25) * er * uCoal;') }
+  const ash = new THREE.Mesh(pg, pm); ash.receiveShadow = true; pile.add(ash)
+  const lk = new Kit().at(0, 0, 0); for (let i = 0; i < 6; i++) { const a = i * 1.05 + .3; lk.add(new THREE.CylinderGeometry(.06, .085, 1, 7), 0x2a1c18, [Math.cos(a) * .5, .28, Math.sin(a) * .5], [Math.sin(a) * 1.05, 0, -Math.cos(a) * -1.05]) } for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283; lk.add(new THREE.DodecahedronGeometry(.17 + hash(i, 90) * .1, 0).scale(1, .7, 1), 0x7a7680, [Math.cos(a) * 1.5, .08, Math.sin(a) * 1.5], [i, i * 2, 0]) } pile.add(lk.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })))
+  const sk = new Kit().at(0, 0, 0); sk.box(.085, 1.15, .022, 0xa8a4a8, [0, .85, 0], undefined, .02).box(.36, .06, .07, 0x9a6a34, [0, 1.42, 0]).add(new THREE.CylinderGeometry(.026, .03, .24, 8), 0x4a2a20, [0, 1.56, 0]).add(new THREE.SphereGeometry(.045, 10, 8), 0x9a6a34, [0, 1.7, 0]); const relicSword = sk.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .6, roughness: .5 })); relicSword.rotation.set(.12, .5, .16); pile.add(relicSword)
+  const pyreFire = new Flame({ n: 150, r: .3, h: 1.5, size: .85, light: 20, dist: 14, sparks: true }, dot); pyreFire.group.position.y = .3; pile.add(pyreFire.group); let heat = 0, want = 1
+  afterT.push((dt, t) => { heat += (want - heat) * Math.min(1, 2.2 * dt); pyreFire.tick(dt, t); pyreFire.light.intensity *= heat; pyreFire.power(heat); coal.value = pyre.glow * (.75 + Math.sin(t * 2.6) * .25) })
+  /** glow = ถ่านคุในกองเถ้า 0..1+, lit = จุดเป็นกองไฟแล้ว */
+  const pyre = { at: PYRE, glow: 1, sword: relicSword, light(v: boolean, now = false) { want = v ? 1 : 0; if (now) heat = want } }
+  const pyreCol: [number, number, number] = [PYRE.x, PYRE.z, .01]; col.circles.push(pyreCol)
+
   rimAll(root, 0xd8e8ff, 3, .22)
   /** กันกล้องทะลุกำแพงปราสาทกับบ้าน: ถอยไม่ได้ก็ยกขึ้นแทน */
   const clearCam = (cam: THREE.Vector3, at: THREE.Vector3) => {
     const lim = CASTLE_Z + 1.4, L = cam.distanceTo(at)
     if (cam.z < lim) { const k = THREE.MathUtils.clamp((lim - at.z) / (cam.z - at.z), 0, 1); cam.x = at.x + (cam.x - at.x) * k; cam.z = Math.max(lim, at.z + (cam.z - at.z) * k); const h = Math.hypot(cam.x - at.x, cam.z - at.z); cam.y = Math.max(cam.y, at.y + Math.min(Math.sqrt(Math.max(0, L * L - h * h)), h * .45 + 1.3)) }
-    for (const [x, z] of HOUSES) { const d = Math.hypot(cam.x - x, cam.z - z); if (d < 4) cam.y = Math.max(cam.y, 5.4 * Math.min(1, (4 - d) / .8)) }
+    // บ้านบังตัวเรา: เงยกล้องขึ้นข้ามหลังคาทีละนิดจนเห็นตัว
+    const dx = cam.x - at.x, dy = cam.y - at.y, dz = cam.z - at.z, h = Math.hypot(dx, dz) || .01, R = Math.hypot(h, dy), p0 = Math.atan2(dy, h), near = HOUSES.filter(q => Math.hypot(q[0] - at.x, q[1] - at.z) < R + 3.4)
+    if (!near.length) return
+    for (let p = p0; p < 1.4; p += .05) {
+      const c = Math.cos(p) * R / h, y = Math.sin(p) * R; let hit = false
+      for (let i = 2; i <= 14 && !hit; i++) { const k = i / 14, X = at.x + dx * c * k, Z = at.z + dz * c * k, Y = at.y + y * k; hit = Y < 5.2 && near.some(q => Math.hypot(q[0] - X, q[1] - Z) < 3.3) }
+      if (!hit || p + .05 >= 1.4) { cam.set(at.x + dx * c, at.y + y, at.z + dz * c); return }
+    }
   }
   /** จุดนี้อยู่ในบ้านหรือกำแพงไหม (ไว้เลือกมุมกล้องคัตซีน) */
   const inside = (p: THREE.Vector3) => p.z < CASTLE_Z + .6 || (p.y < 4.5 && HOUSES.some(h => Math.hypot(h[0] - p.x, h[1] - p.z) < 3.1)) || (p.y < 2.6 && ([[dummy.position.x, dummy.position.z, .8], [-5.6, 6.4, 1.6], [F.x, F.z, 1.9], ...poles.map(q => [...q, .2])]).some(q => Math.hypot(q[0] - p.x, q[1] - p.z) < q[2]))
-  /** สลับสภาพ: กลางวันสงบสุข / คืนที่ถูกเผา */
-  const setBurning = (v: boolean) => { day.visible = !v; night.visible = v; dummyCol[2] = v ? .01 : .4 }
-  setBurning(false)
-  return { root, col, dummy, setBurning, clearCam, inside, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => (night.visible ? nightT : dayT).forEach(f => f(dt, t)) }
+  /** สลับสภาพ: กลางวันสงบสุข / คืนที่ถูกเผา / ซากเมืองยามเช้า */
+  const setState = (v: KingdomState) => { day.visible = v === 'day'; night.visible = v === 'siege'; wreck.visible = v !== 'day'; after.visible = v === 'ruins'; dummyCol[2] = v === 'day' ? .4 : .01; pyreCol[2] = v === 'ruins' ? 1.35 : .01; wreckMat.color.set(v === 'ruins' ? 0x9c8f8a : 0x5a4640); for (const m of paved) m.color.set(v === 'ruins' ? 0x9a94a0 : 0xffffff); winMat.emissiveIntensity = v === 'ruins' ? 0 : 1.6; wind.uBurn.value = v === 'day' ? 0 : v === 'siege' ? .55 : .93 }
+  setState('day')
+  return { root, col, dummy, setState, pyre, after, clearCam, inside, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => (night.visible ? nightT : after.visible ? afterT : dayT).forEach(f => f(dt, t)) }
 }
 export type Kingdom = ReturnType<typeof buildKingdom>

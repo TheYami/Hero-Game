@@ -4,7 +4,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { hash, noise } from './island.ts'
 
 /** uniform ที่ใช้ร่วมกันทุกใบหญ้าใบไม้ */
-export const wind = { uTime: { value: 0 }, uPress: { value: null as THREE.Texture | null } }
+export const wind = { uTime: { value: 0 }, uPress: { value: null as THREE.Texture | null }, /** 0 = เขียวปกติ 1 = ไหม้เป็นเถ้า */ uBurn: { value: 0 } }
+const BURN = (k: string) => `{ float bl = dot(diffuseColor.rgb, vec3(.35, .5, .15)); diffuseColor.rgb = mix(diffuseColor.rgb, ${k}, uBurn); }`
 
 // ---------- แผนที่รอยเหยียบ ----------
 const EXT = 24
@@ -77,14 +78,15 @@ export function groundTop(o: Meadow) {
     data.set([rgb.r * 255, rgb.g * 255, rgb.b * 255, 255], (j * N + i) * 4)
   }
   const map = new THREE.DataTexture(data, N, N); map.colorSpace = THREE.SRGBColorSpace; map.magFilter = map.minFilter = THREE.LinearFilter; map.needsUpdate = true
-  const mat = new THREE.MeshStandardMaterial({ map, roughness: 1, envMapIntensity: .4 })
+  const mat = new THREE.MeshStandardMaterial({ map, roughness: 1, envMapIntensity: .4 }); mat.userData.rim = true // พื้นมี shader ของตัวเอง ห้าม addRim มาเขียนทับ
   // ลายละเอียดของพื้น: เม็ดดินและรอยพู่กัน
   mat.onBeforeCompile = s => {
+    s.uniforms.uBurn = wind.uBurn
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGr;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGr = position.xz;')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vGr; float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      varying vec2 vGr; uniform float uBurn; float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }`)
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= .8 + .4 * (gn(vGr * 3.1) * .55 + gn(vGr * 9.7) * .45);')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= .8 + .4 * (gn(vGr * 3.1) * .55 + gn(vGr * 9.7) * .45);\n' + BURN('vec3(.55, .5, .52) * (bl * .5 + .03 + .16 * gn(vGr * .9))'))
   }
   const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m
 }
@@ -115,8 +117,8 @@ function fieldMaterial() {
         transformed.y *= 1. - pr * .8;
         float kind = aInfo.y; vTip = h * (1. - pr * .5);
         vCol = kind < .5 ? mix(iBase * .62, iTint, h * h) + vec3(.05, .06, .0) * gust * h : kind < 1.5 ? iBase * .9 : kind < 2.5 ? iTint : vec3(1., .72, .12);`)
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCol; varying float vTip;')
-      .replace('#include <color_fragment>', 'diffuseColor.rgb = vCol;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCol; varying float vTip; uniform float uBurn;')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb = vCol;\n' + BURN('vec3(.62, .52, .46) * (bl * .55 + .05)'))
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
   }
   return m
@@ -223,16 +225,17 @@ function leafMat(color: THREE.ColorRepresentation) {
   const u = { uLeaf: { value: new THREE.Color(color) }, uFade: { value: 1 } }
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, u, { uTime: wind.uTime })
+    Object.assign(s.uniforms, u, { uTime: wind.uTime, uBurn: wind.uBurn })
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aLeaf; varying float vLeaf; varying vec3 vWp; uniform float uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vLeaf = aLeaf; vec3 wp0 = (modelMatrix * vec4(position, 1.)).xyz; vWp = wp0;
         float sway = sin(uTime * 1.3 + wp0.x * .3 + wp0.z * .2) * .05 * smoothstep(.5, 4., position.y);
         transformed.xz += sway + aLeaf * .03 * vec2(sin(uTime * 3.1 + wp0.y * 4. + wp0.x * 5.), cos(uTime * 2.7 + wp0.z * 5.));`)
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeaf; varying vec3 vWp; uniform vec3 uLeaf; uniform float uFade;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeaf; varying vec3 vWp; uniform vec3 uLeaf; uniform float uFade, uBurn;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (uFade < .99) { vec2 dp = mod(floor(gl_FragCoord.xy), 4.); float b = mod(dp.x * 2. + dp.y * 3. + floor(dp.y * .5) * 5., 8.) / 8.; if (b >= uFade) discard; }
-        diffuseColor.rgb *= mix(vec3(1.), uLeaf, vLeaf);`)
+        diffuseColor.rgb *= mix(vec3(1.), uLeaf, vLeaf);
+        ${BURN('vec3(.6, .4, .32) * (bl * .5 + .03)')}`)
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float edge = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.);
