@@ -39,14 +39,14 @@ export const waveMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roug
 /** วงคลื่นเยลลี่ที่วิ่งออกจากตัวบอส */
 export class JellyWave {
   mesh: THREE.Mesh; r: number
-  constructor(at: THREE.Vector3, r: number, private spd: number, /** เส้นผ่านศูนย์กลางลาน */ private end: number, color: THREE.Color | null) {
+  constructor(at: THREE.Vector3, r: number, private spd: number, /** เส้นผ่านศูนย์กลางลาน */ private end: number, color: THREE.Color | null, /** กลางลานที่คลื่นยุบลงเมื่อถึงขอบ */ private mid: { x: number; z: number } = { x: 0, z: 0 }) {
     const g = new THREE.BufferGeometry(), idx: number[] = [], col: number[] = [], c = new THREE.Color(); this.r = r
     for (let i = 0; i <= SEG; i++) for (let j = 0; j < PRO; j++) { if (color) c.copy(color); else c.setHSL((i / SEG * 2) % 1, .85, .6); c.lerp(new THREE.Color(1, 1, 1), j / PRO * .25); col.push(c.r, c.g, c.b); if (i < SEG && j < PRO - 1) { const a = i * PRO + j; idx.push(a, a + PRO, a + 1, a + 1, a + PRO, a + PRO + 1) } }
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((SEG + 1) * PRO * 3), 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx)
     this.mesh = new THREE.Mesh(g, waveMat); this.mesh.frustumCulled = false; this.mesh.position.set(at.x, 0, at.z); this.shape(0)
   }
   private shape(t: number) {
-    const P = this.mesh.geometry.attributes.position as THREE.BufferAttribute, ox = this.mesh.position.x, oz = this.mesh.position.z, R = this.end / 2
+    const P = this.mesh.geometry.attributes.position as THREE.BufferAttribute, ox = this.mesh.position.x - this.mid.x, oz = this.mesh.position.z - this.mid.z, R = this.end / 2
     for (let i = 0; i <= SEG; i++) { const a = i / SEG * 6.28319, w = 1 + Math.sin(a * 16 + t * 9) * .09 + Math.sin(a * 7 - t * 6) * .08, sn = Math.sin(a), cs = Math.cos(a), h = .95 * THREE.MathUtils.clamp((R + .6 - Math.hypot(ox + sn * this.r, oz + cs * this.r)) / 1.6, 0, 1) - .06; for (let j = 0; j < PRO; j++) { const q = j / (PRO - 1), r = this.r - 1 + q * 1.35 + Math.sin(q * Math.PI) * .25; P.setXYZ(i * PRO + j, sn * r, h < 0 ? -3 : Math.sin(Math.pow(q, 1.5) * Math.PI) * h * w, cs * r) } }
     P.needsUpdate = true; this.mesh.geometry.computeVertexNormals()
   }

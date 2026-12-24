@@ -29,6 +29,8 @@ interface Crescent { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; 
 export class ElementFx {
   root = new THREE.Group(); burst = new Burst(300); /** ตัวคูณดาเมจของคลื่นไฟ */ mul = 1
   private pools: Pool[] = []; private marks: Mark[] = []; private cuts: Crescent[] = []; private spikes: { m: THREE.Mesh; t: number }[] = []; private bolts: { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; t: number }[] = []; private rings: { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; t: number; dur: number; r: number }[] = []; private waves: { w: JellyWave; dmg: number; el: Element }[] = []; private burnT = 0; private t = 0
+  /** คลื่นช็อก: เรืองแสงจัดกว่าคลื่นของราชา ให้เด่นบนหญ้าสีเดียวกัน */
+  private waveM = Object.assign(waveMat.clone(), { emissiveIntensity: 1.1, opacity: .95 })
   private spikeMat = new THREE.MeshPhysicalMaterial({ color: 0xbfeaff, roughness: .1, clearcoat: 1, flatShading: true, emissive: 0x3aa8ff, emissiveIntensity: .45 }); private spikeGeo: THREE.BufferGeometry; private disc = new THREE.CircleGeometry(1, 64); private quad = new THREE.PlaneGeometry(1, 1, 1, 1); private boltGeo = new THREE.PlaneGeometry(1.6, 16).translate(0, 8, 0); private cutGeo: THREE.BufferGeometry
   constructor(private hero: Player, private stage: Stage) {
     const s = new THREE.ConeGeometry(.34, 2.1, 6).translate(0, .95, 0), p = s.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + p.getY(i) ** 2 * .06); s.computeVertexNormals(); this.spikeGeo = s
@@ -51,7 +53,9 @@ export class ElementFx {
   cut(at: THREE.Vector3, yaw: number, speed = 13) { const m = new THREE.Mesh(this.cutGeo, cutMat()); m.position.copy(at).setY(.75); m.rotation.y = yaw + Math.PI; this.root.add(m); this.cuts.push({ m, dir: V(Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed), t: 0, hit: false, pool: .1 }) }
   spike(at: THREE.Vector3, dmg: number) { const m = new THREE.Mesh(this.spikeGeo, this.spikeMat); m.position.set(at.x, -2, at.z); m.rotation.y = Math.random() * 6.28; m.castShadow = true; m.scale.setScalar(.9 + Math.random() * .4); this.root.add(m); this.spikes.push({ m, t: 0 }); this.stage.sfx('crown', at, .4, .7); impact.dust(at, 4, 2, .5, 0xd8f0ff); this.burst.emit(at.clone().setY(.6), 8, C('ice'), 5); this.strike(at, .95, dmg, 6) }
   bolt(at: THREE.Vector3, dmg: number, r = 1.7) { const m = new THREE.Mesh(this.boltGeo, boltMat()); m.position.set(at.x, 0, at.z); this.root.add(m); this.bolts.push({ m, t: 0 }); this.stage.sfx('zap', at, 1, .8); this.stage.shake(.25); this.ring(at, r + .5, 'shock', .35); impact.flash(at.clone().setY(.8), 4, 0xfff4a0); if (dmg) this.strike(at, r, dmg, 7) }
-  wave(at: THREE.Vector3, dmg: number, el: Element, speed = 8, end = 11) { const w = new JellyWave(at, 1.2, speed, end * 2, C(el)); w.mesh.position.set(at.x, 0, at.z); this.root.add(w.mesh); this.waves.push({ w, dmg, el }) }
+  /** สายฟ้าสั้น ๆ ผุดจากแอ่ง */
+  private spark(at: THREE.Vector3, r: number) { const m = new THREE.Mesh(this.boltGeo, boltMat()); m.position.set(at.x, 0, at.z); m.scale.set(r * .8, .16, 1); this.root.add(m); this.bolts.push({ m, t: 0 }); const g = new THREE.Mesh(this.disc, shockMat(C('shock').clone())); g.rotation.x = -Math.PI / 2; g.position.set(at.x, .2, at.z); this.root.add(g); this.rings.push({ m: g, t: 0, dur: .3, r: r * 1.15 }) }
+  wave(at: THREE.Vector3, dmg: number, el: Element, speed = 8, end = 11) { const w = new JellyWave(at, 1.2, speed, end * 2, C(el), { x: at.x, z: at.z }); w.mesh.material = this.waveM; w.mesh.position.set(at.x, 0, at.z); this.root.add(w.mesh); this.waves.push({ w, dmg, el }) }
   /** โดนเป็นวงบนพื้น */
   strike(at: THREE.Vector3, r: number, dmg: number, knock: number) { const h = this.hero.root.position; if (h.y < 1.1 && Math.hypot(h.x - at.x, h.z - at.z) < r + .3 && this.hero.hurt(dmg, at, knock)) { this.stage.shake(.3); return true } return false }
   warm() { const o = V(); this.mark(o, 1, 9); this.mark(o, 1, 9, undefined, 3); for (const k of ['fire', 'ice', 'shock'] as Element[]) this.pool(k, o); this.ring(o, 1, 'fire', 9); this.cut(o, 0, 0); this.spike(V(9, 0, 9), 0); this.bolt(V(9, 0, 9), 0); this.wave(o, 0, 'shock') }
@@ -64,13 +68,15 @@ export class ElementFx {
       const on = h.grounded && Math.hypot(p.x - at.x, p.z - at.z) < o.r * .95
       if (o.el === 'fire') { M.emissiveIntensity = .5 + Math.sin(this.t * 9 + at.x) * .3; if (Math.random() < dt * 2.5) this.burst.emit(at.clone().setY(.15), 1, C('fire'), 2.5); if (on && this.burnT <= 0) { this.burnT = .5; if (h.scald(BOSS.burn)) this.stage.sfx('crackle', p, 1) } }
       else if (o.el === 'ice') { if (on) h.slip = .15 }
-      else { const c = o.t % 1.8; M.emissiveIntensity = c > 1.35 ? .5 + (Math.sin(this.t * 60) * .5 + .5) * .8 : .05; if (c < dt && o.t > 1) { this.burst.emit(at.clone().setY(.2), 5, C('shock'), 5); if (on && h.hurt(BOSS.zap, at, 4)) this.stage.sfx('zap', p) } }
+      else { // ไฟฟ้า: วงเตือนก่อน แล้วสายฟ้าผุดจากแอ่ง
+        const c = o.t % 1.8; M.emissiveIntensity = c > 1.2 ? .7 + (Math.sin(this.t * 60) * .5 + .5) * 1.6 : .05; if (c >= 1.2 && c - dt < 1.2 && o.life > .6) this.mark(at, o.r, .6)
+        if (c < dt && o.t > 1) { this.burst.emit(at.clone().setY(.2), 16, C('shock'), 7); this.spark(at, o.r); if (on && h.hurt(BOSS.zap, at, 4)) this.stage.sfx('zap', p) } }
     }
     for (const c of [...this.cuts]) { c.t += dt; c.m.position.addScaledVector(c.dir, dt); const u = c.m.material.uniforms; u.uT.value += dt; u.uK.value = Math.min(1, c.t * 8) * Math.min(1, (1.25 - c.t) * 5); const q = c.m.position; press.stamp(q.x, q.z, 1.3, .7); if ((c.pool -= dt) <= 0) { c.pool = .16; this.pool('fire', q, .7, 2.2) } if (!c.hit && p.y < 1.25 && Math.hypot(p.x - q.x, p.z - q.z) < 1.35 && h.hurt(Math.round(KNIGHT.wave * this.mul), q.clone().addScaledVector(c.dir, -.1), 7)) { c.hit = true; this.stage.shake(.25) } if (c.t > 1.25) { c.m.removeFromParent(); c.m.material.dispose(); this.cuts.splice(this.cuts.indexOf(c), 1) } }
     for (const s of [...this.spikes]) { s.t += dt; s.m.position.y = s.t < .1 ? -2 + s.t * 20 : s.t < .75 ? 0 : -(s.t - .75) * 7; if (s.t > 1.1) { s.m.removeFromParent(); this.spikes.splice(this.spikes.indexOf(s), 1) } }
     for (const b of [...this.bolts]) { b.t += dt; b.m.material.uniforms.uK.value = 1 - b.t / .28; b.m.material.uniforms.uT.value = Math.floor(b.t * 24) + b.m.position.x; b.m.rotation.y = Math.atan2(cam.x - b.m.position.x, cam.z - b.m.position.z); if (b.t > .28) { b.m.removeFromParent(); b.m.material.dispose(); this.bolts.splice(this.bolts.indexOf(b), 1) } }
     for (const r of [...this.rings]) { r.t += dt; const k = Math.min(1, r.t / r.dur); r.m.scale.setScalar(.4 + (r.r - .4) * (1 - (1 - k) ** 2)); r.m.material.uniforms.uK.value = k; if (k >= 1) { r.m.removeFromParent(); r.m.material.dispose(); this.rings.splice(this.rings.indexOf(r), 1) } }
-    for (const w of [...this.waves]) { waveMat.emissive.copy(C(w.el)); if (!w.w.tick(dt, this.t) || w.w.r > 11) { w.w.mesh.removeFromParent(); w.w.mesh.geometry.dispose(); this.waves.splice(this.waves.indexOf(w), 1) } else if (w.w.hits(p) && h.hurt(w.dmg, w.w.mesh.position, 6)) this.stage.shake(.25) }
+    for (const w of [...this.waves]) { this.waveM.emissive.copy(C(w.el)); if (!w.w.tick(dt, this.t) || w.w.r > 11) { w.w.mesh.removeFromParent(); w.w.mesh.geometry.dispose(); this.waves.splice(this.waves.indexOf(w), 1) } else if (w.w.hits(p) && h.hurt(w.dmg, w.w.mesh.position, 6)) this.stage.shake(.25) }
   }
 }
 const FLAT = 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }'

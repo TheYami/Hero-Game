@@ -729,8 +729,8 @@ export class KingSlime {
         if (on && this.burnT <= 0) { this.burnT = .5; if (this.hero.scald(BOSS.burn)) { this.sfx('crackle', h, 1); this.burst.emit(h.clone().setY(.4), 8, RED, 3) } }
       } else if (p.el === 'ice') { if (on) this.hero.slip = .15 } // น้ำแข็ง: เดินลื่น หยุดไม่อยู่
       else if (p.el === 'shock') { // ไฟฟ้า: สว่างวาบเตือน แล้วช็อตเป็นจังหวะ
-        const c = p.t % 1.8; M.emissiveIntensity = c > 1.35 ? .5 + (Math.sin(this.t * 60) * .5 + .5) * .8 : .05
-        if (c < dt && p.t > 1) { this.burst.emit(p.m.position.clone().setY(.2), 5, ELEMENTS.shock.c, 5); if (on && this.hero.hurt(BOSS.zap, p.m.position, 4)) { this.sfx('zap', h); this.onShake(.2) } }
+        const c = p.t % 1.8; M.emissiveIntensity = c > 1.2 ? .7 + (Math.sin(this.t * 60) * .5 + .5) * 1.6 : .05
+        if (c < dt && p.t > 1) { this.burst.emit(p.m.position.clone().setY(.2), 12, ELEMENTS.shock.c, 7); if (Math.hypot(h.x - p.m.position.x, h.z - p.m.position.z) < p.r + 3) this.shockwave(p.m.position, p.r * 1.15, .3, ELEMENTS.shock.c); if (on && this.hero.hurt(BOSS.zap, p.m.position, 4)) { this.sfx('zap', h); this.onShake(.2) } }
       } else if (on) this.hero.slow = Math.max(this.hero.slow, BOSS.puddleSlow)
     }
   }
