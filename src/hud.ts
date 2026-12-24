@@ -70,7 +70,10 @@ export class Hud {
     this.bannerEl.textContent = text; this.bannerEl.className = kind ? `on ${kind}` : ''
     if (kind === 'win') setTimeout(() => { if (this.bannerEl.textContent === text) this.bannerEl.className = '' }, 4500)
   }
-  fade(on: boolean) { this.fadeEl.classList.toggle('on', on); return new Promise<void>(r => setTimeout(r, 550)) }
+  /** ม่านสีของคัตซีน (now = ขึ้นทันทีไม่ไล่) */
+  curtain(on: boolean, color = '#000', now = false) { const f = this.fadeEl; f.style.transition = now ? 'none' : ''; if (on) f.style.background = color; f.classList.toggle('on', on); if (now) void f.offsetWidth }
+  bossName(n: string) { const s = $('#boss span'); if (s.textContent !== n) s.textContent = n }
+  fade(on: boolean) { this.fadeEl.style.background = '#000'; this.fadeEl.style.transition = ''; this.fadeEl.classList.toggle('on', on); return new Promise<void>(r => setTimeout(r, 550)) }
   reticle(ndc: THREE.Vector3 | null) {
     const on = !!ndc && ndc.z < 1; this.ret.classList.toggle('on', on)
     if (on) this.ret.style.transform = `translate(${(ndc!.x * .5 + .5) * innerWidth}px, ${(-ndc!.y * .5 + .5) * innerHeight}px)`

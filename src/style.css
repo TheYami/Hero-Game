@@ -88,3 +88,29 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .5s }
 #fade.on { opacity: 1 }
 #boss.rage .bar i { background: linear-gradient(90deg, #ff3a2a, #ff7a3a) }
+
+/* เนื้อเรื่อง: แถบดำบนล่าง กล่องบทพูด คำบรรยาย ภารกิจ */
+#bars::before, #bars::after { content: ''; position: absolute; left: 0; right: 0; height: 9vh; background: #000; transition: transform .5s ease }
+#bars::before { top: 0; transform: translateY(-100%) } #bars::after { bottom: 0; transform: translateY(100%) }
+#ui.scene #bars::before, #ui.scene #bars::after { transform: none }
+#ui.scene :is(#hud, #skills, #prompt, #boss, #reticle, #quest) { opacity: 0; transition: opacity .2s }
+#talk, #narr, #skip { position: fixed; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s }
+#talk { left: 50%; bottom: 11vh; width: min(760px, 86vw); min-height: 118px; padding: 26px 30px 20px; transform: translate(-50%, 12px); border-radius: 22px; background: #120c2aee; border: 2px solid #ffcf7a; box-shadow: 0 12px 40px #000a }
+#talk.on { opacity: 1; transform: translate(-50%, 0) }
+#talk b { position: absolute; left: 24px; top: -19px; padding: 3px 18px; border-radius: 99px; background: #ffcf7a; color: #2a1408; font-size: 18px }
+#talk p { font-size: clamp(18px, 1.7vw, 23px); line-height: 1.55 }
+#talk::after, #narr::after { content: ''; position: absolute; right: 24px; bottom: 16px; border: 8px solid transparent; border-top-color: #ffcf7a; border-bottom: 0; opacity: 0 }
+#talk.more::after, #narr.more::after { opacity: 1; animation: nudge .7s ease-in-out infinite alternate }
+@keyframes nudge { to { transform: translateY(5px) } }
+#narr { inset: 0; display: grid; place-items: center; padding: 0 12vw; text-align: center }
+#narr.on { opacity: 1 }
+#narr p { font-size: clamp(22px, 2.6vw, 36px); line-height: 1.6; color: #fff4dc; text-shadow: 0 2px 6px #000, 0 0 30px #000 }
+#narr::after { right: auto; left: calc(50% - 8px); bottom: 22vh }
+#skip { right: 26px; top: calc(4.5vh - 17px); display: flex; gap: 8px; align-items: center; font-size: 15px; color: #fff8e8cc }
+#skip.on { opacity: 1 }
+#skip kbd, #quest kbd { padding: 2px 9px; border-radius: 8px; font: 700 13px 'Mali', sans-serif; color: #2a1408; background: #ffcf7a }
+#skip kbd { background: linear-gradient(90deg, #ffcf7a calc(var(--p, 0) * 100%), #fff8e8aa 0) }
+#quest { position: absolute; right: 24px; top: 20px; display: grid; justify-items: end; gap: 8px; opacity: 0; transition: opacity .3s; text-shadow: 0 2px 4px #000c }
+#quest.on { opacity: 1 }
+#quest b { padding: 6px 18px; border-radius: 99px; background: #120c2acc; border: 2px solid #ffcf7a88; font-size: 18px }
+#quest span { display: flex; gap: 8px; align-items: center; font-size: 16px }

@@ -1,7 +1,7 @@
 // คีย์บอร์ด เมาส์ และจอย รวมเป็นชุดเดียว
 export type Act = 'jump' | 'roll' | 'attack' | 'use' | 'heal' | 'lock' | 'skillQ' | 'skillE' | 'skillR'
 // F โต้ตอบ · Q E R สกิลของอาวุธ · 1 ดื่มยา · Tab ล็อกเป้า
-const KEYS: Record<string, Act> = { Space: 'jump', ShiftLeft: 'roll', ShiftRight: 'roll', KeyJ: 'attack', KeyF: 'use', Digit1: 'heal', Numpad1: 'heal', Tab: 'lock', KeyQ: 'skillQ', KeyE: 'skillE', KeyR: 'skillR' }
+const KEYS: Record<string, Act> = { Space: 'jump', Enter: 'use', ShiftLeft: 'roll', ShiftRight: 'roll', KeyJ: 'attack', KeyF: 'use', Digit1: 'heal', Numpad1: 'heal', Tab: 'lock', KeyQ: 'skillQ', KeyE: 'skillE', KeyR: 'skillR' }
 // จอย: A กระโดด B กลิ้ง X ฟัน Y โต้ตอบ LB ยา LT/RT/RB สกิล Q/E/R R3 ล็อก
 const PAD: Partial<Record<number, Act>> = { 0: 'jump', 1: 'roll', 2: 'attack', 3: 'use', 4: 'heal', 6: 'skillQ', 7: 'skillE', 5: 'skillR', 11: 'lock' }
 const down = new Set<string>(), pressed = new Map<Act, number>()
@@ -34,13 +34,19 @@ export function pollPad() {
   pad = { x: dz(p.axes[0]), y: dz(p.axes[1]), cx: dz(p.axes[2]), cy: dz(p.axes[3]) }
   const b = p.buttons.map(x => x.pressed); b.forEach((v, i) => { const a = PAD[i]; if (a && v && !padPrev[i]) pressed.set(a, performance.now()) }); padPrev = b
 }
+/** ปิดระหว่างคัตซีน: ตัวเกมจะไม่เห็นปุ่มใด ๆ (บทพูดใช้ tapped แทน) */
+export const gate = { open: true }
+/** ปุ่มไปต่อของบทพูด: F Enter Space หรือคลิกซ้าย */
+export function tapped() { let hit = false; for (const a of ['use', 'jump', 'attack'] as Act[]) { const t = pressed.get(a); if (t !== undefined) { pressed.delete(a); hit ||= performance.now() - t < 250 } } return hit }
+export const flush = () => pressed.clear()
 /** กดภายในช่วงเวลาที่ผ่านมาไหม (ใช้แล้วหาย) */
-export function take(a: Act, ms = 180) { const t = pressed.get(a); if (t === undefined) return false; pressed.delete(a); return performance.now() - t <= ms }
+export function take(a: Act, ms = 180) { if (!gate.open) return false; const t = pressed.get(a); if (t === undefined) return false; pressed.delete(a); return performance.now() - t <= ms }
 /** ปุ่มของการกระทำนี้ยังกดค้างอยู่ไหม */
-export function held(a: Act) { for (const c of down) if (KEYS[c] === a) return true; return padPrev.some((v, i) => v && PAD[i] === a) }
+export function held(a: Act) { if (!gate.open) return false; for (const c of down) if (KEYS[c] === a) return true; return padPrev.some((v, i) => v && PAD[i] === a) }
 /** กดไปแล้วภายในช่วงเวลา (ไม่ลบออก) */
-export function peek(a: Act, ms = 180) { const t = pressed.get(a); return t !== undefined && performance.now() - t <= ms }
+export function peek(a: Act, ms = 180) { if (!gate.open) return false; const t = pressed.get(a); return t !== undefined && performance.now() - t <= ms }
 export function moveVec() {
+  if (!gate.open) return { x: 0, y: 0, len: 0 }
   const k = (...c: string[]) => c.some(x => down.has(x)) ? 1 : 0
   let x = k('KeyD') - k('KeyA') + pad.x, y = k('KeyS') - k('KeyW') + pad.y
   const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l }

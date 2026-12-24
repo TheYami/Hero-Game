@@ -4,8 +4,9 @@ import * as THREE from 'three'
 
 export type OutfitId = 'wanderer' | 'shadow' | 'holy' | 'ember'
 type Ramp = [dark: number, light: number]
-export interface Outfit {
-  id: OutfitId; name: string
+/** ข้อมูลสีและของประดับ ใช้ได้กับทุกตัวละคร */
+export interface Dress {
+  id: string
   /** ไล่สีของแต่ละเนื้อ: เหล็ก เหล็กเข้ม ผ้า ขอบทอง หนัง */
   steel: Ramp; plate: Ramp; cloth: Ramp; trim: Ramp; leather: Ramp
   /** ความเงาโลหะ 0..1 และความหยาบ */
@@ -17,6 +18,7 @@ export interface Outfit {
   cape: { out: number; lining: number; len: number; tatter: number; edge?: number }
   helm?: 'horns' | 'wings' | 'crown'
 }
+export interface Outfit extends Dress { id: OutfitId; name: string }
 export const OUTFITS: Record<OutfitId, Outfit> = {
   wanderer: { id: 'wanderer', name: 'อัศวินพเนจร', steel: [0x66707f, 0xe2eaf2], plate: [0x474f5c, 0x929dab], cloth: [0x6a0f1e, 0xe2404a], trim: [0xb87420, 0xffe08a], leather: [0x5a2a1c, 0xb06e4c], metal: .4, rough: .36, accent: 0x7ec4ff, cape: { out: 0xb01c2c, lining: 0x5c0f22, len: .8, tatter: .12 } },
   shadow: { id: 'shadow', name: 'อัศวินเงา', steel: [0x2a2d3f, 0x8a93b8], plate: [0x1b1d2c, 0x59628a], cloth: [0x120c20, 0x43305f], trim: [0x3a3448, 0x8d86a6], leather: [0x17121a, 0x4a3f4c], metal: .45, rough: .45, accent: 0xa46bff, eyes: 0xb98aff, cape: { out: 0x3d2a6e, lining: 0x7a4fd0, len: 1, tatter: .55, edge: 0x5a2fb0 }, helm: 'crown' },
@@ -27,7 +29,7 @@ export const OUTFITS: Record<OutfitId, Outfit> = {
 // ---------- สีเกราะ ----------
 // ภาพสีของโมเดลเป็นตารางแถบไล่สี 8 ช่อง x 3 แถว บอกว่าแต่ละช่องเป็นเนื้ออะไร (s เหล็ก p เหล็กเข้ม c ผ้า t ทอง l หนัง . คงเดิม)
 const TILES = ['...spll' + 's', 'c.sstllp', '..clll..']
-function paint(src: CanvasImageSource, o: Outfit) {
+function paint(src: CanvasImageSource, o: Dress) {
   const N = 512, mk = () => { const c = document.createElement('canvas'); c.width = c.height = N; return c }, a = mk(), b = mk(), x = a.getContext('2d', { willReadFrequently: true })!, y = b.getContext('2d')!; x.drawImage(src, 0, 0, N, N)
   const im = x.getImageData(0, 0, N, N), d = im.data, m = y.createImageData(N, N), ramp: Record<string, Ramp> = { s: o.steel, p: o.plate, c: o.cloth, t: o.trim, l: o.leather }, rgb = (h: number) => [h >> 16, h >> 8 & 255, h & 255]
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -45,7 +47,7 @@ export class HeroSkin {
   u = { uTime: { value: 0 }, uRim: { value: new THREE.Color(0xa8c8ff) }, uCrack: { value: new THREE.Color(0) }, uFlash: { value: new THREE.Color(0) } }
   glow = { value: new THREE.Color(0) }
   body: THREE.MeshStandardMaterial; blade: THREE.MeshStandardMaterial
-  private src: CanvasImageSource; private cache = new Map<OutfitId, ReturnType<typeof paint>>()
+  private src: CanvasImageSource; private cache = new Map<string, ReturnType<typeof paint>>()
   constructor(base: THREE.MeshStandardMaterial) {
     this.src = base.map!.image as CanvasImageSource
     const mk = (blade: boolean) => {
@@ -65,7 +67,7 @@ export class HeroSkin {
     }
     this.body = mk(false); this.blade = mk(true)
   }
-  wear(o: Outfit) {
+  wear(o: Dress) {
     if (!this.cache.has(o.id)) this.cache.set(o.id, paint(this.src, o))
     const t = this.cache.get(o.id)!; this.body.map = t.map; this.body.roughnessMap = this.body.metalnessMap = t.orm; this.body.needsUpdate = true
     this.blade.map = t.map; this.blade.roughnessMap = this.blade.metalnessMap = t.orm; this.blade.needsUpdate = true
@@ -80,7 +82,7 @@ const tube = (pts: number[][], r0: number, r1: number, mat: THREE.Material) => {
   g.computeVertexNormals(); return new THREE.Mesh(g, mat)
 }
 /** ของประดับของชุด: head วางบนหมวก (พิกัดหมวก) shoulder วางที่กระดูกต้นแขน */
-export function ornaments(o: Outfit) {
+export function ornaments(o: Dress) {
   const head = new THREE.Group(), trim = new THREE.MeshStandardMaterial({ color: o.trim[1], metalness: 1, roughness: .28, envMapIntensity: 1.6 }), steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(o.steel[0]).lerp(new THREE.Color(o.steel[1]), .55), metalness: o.metal, roughness: o.rough, envMapIntensity: 1.5, side: THREE.DoubleSide }), glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(o.accent).multiplyScalar(1.6) })
   if (o.eyes) for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.05, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(o.eyes).multiplyScalar(2) })); e.scale.set(1.25, .8, .5); e.position.set(s * .17, .4, .53); head.add(e) }
   if (o.helm === 'horns') {
@@ -125,7 +127,7 @@ export class Cape {
   private readonly C = 9; private readonly R = 11; private p: THREE.Vector3[] = []; private o: THREE.Vector3[] = []; private len = .8; private fresh = true; private acc = 0; private t = 0
   private u = { uOut: { value: new THREE.Color() }, uIn: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uTat: { value: 0 } }
   private hips: THREE.Object3D; private chest: THREE.Object3D
-  constructor(model: THREE.Object3D) {
+  constructor(model: THREE.Object3D, private S = .72) {
     this.hips = model.getObjectByName('hips')!; this.chest = model.getObjectByName('chest')!
     const g = new THREE.BufferGeometry(), idx: number[] = [], uv: number[] = []
     for (let r = 0; r < this.R; r++) for (let c = 0; c < this.C; c++) { this.p.push(new THREE.Vector3()); this.o.push(new THREE.Vector3()); uv.push(c / (this.C - 1), r / (this.R - 1)); if (r < this.R - 1 && c < this.C - 1) { const i = r * this.C + c; idx.push(i, i + this.C, i + 1, i + 1, i + this.C, i + this.C + 1) } }
@@ -145,9 +147,9 @@ export class Cape {
     }
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true
   }
-  wear(o: Outfit) { this.len = o.cape.len; this.u.uOut.value.set(o.cape.out); this.u.uIn.value.set(o.cape.lining); this.u.uEdge.value.set(o.cape.edge ?? 0); this.u.uTat.value = o.cape.tatter; this.fresh = true }
+  wear(o: Dress) { this.len = o.cape.len; this.u.uOut.value.set(o.cape.out); this.u.uIn.value.set(o.cape.lining); this.u.uEdge.value.set(o.cape.edge ?? 0); this.u.uTat.value = o.cape.tatter; this.fresh = true }
   update(dt: number) {
-    const { C, R, p, o } = this, chest = this.chest, S = .72, pin = (c: number) => { const u = c / (C - 1) * 2 - 1; return chest.localToWorld(new THREE.Vector3(-u * .38, .235 - u * u * .04, -.25 + u * u * .13)) }
+    const { C, R, p, o } = this, chest = this.chest, S = this.S, pin = (c: number) => { const u = c / (C - 1) * 2 - 1; return chest.localToWorld(new THREE.Vector3(-u * .38, .235 - u * u * .04, -.25 + u * u * .13)) }
     const back = new THREE.Vector3(0, 0, -1).transformDirection(chest.matrixWorld), pins = Array.from({ length: C }, (_, c) => pin(c)), row = this.len * S / (R - 1), wid = (r: number) => .76 * S / (C - 1) * (1 + r / (R - 1) * .75)
     if (this.fresh || p[0].distanceTo(pins[0]) > 1.5) { this.fresh = false; for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const q = p[r * C + c].copy(pins[c]).addScaledVector(back, r * row * .3); q.y -= r * row * .95; o[r * C + c].copy(q) } }
     const a = this.hips.getWorldPosition(new THREE.Vector3()), b = chest.localToWorld(new THREE.Vector3(0, .1, 0)), ab = b.clone().sub(a), L2 = ab.lengthSq() || 1, rad = .4 * S, H = 1 / 90, d = new THREE.Vector3()

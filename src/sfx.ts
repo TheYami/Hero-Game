@@ -6,7 +6,7 @@ export type SfxName =
   | 'swing' | 'roll' | 'jump' | 'land' | 'step' | 'squelch' | 'hurt' | 'heal' | 'die' | 'sit' | 'lock'
   | 'squish' | 'bump' | 'chargeUp' | 'dash' | 'plop' | 'thud' | 'boing' | 'slam' | 'warn' | 'spit' | 'splat'
   | 'stick' | 'beep' | 'boom' | 'swell' | 'pop' | 'gloop' | 'roar' | 'bossDie' | 'victory' | 'travel' | 'crackle'
-  | 'tell' | 'huff' | 'scrape' | 'inflate' | 'guard' | 'block' | 'bash'
+  | 'tell' | 'huff' | 'scrape' | 'inflate' | 'guard' | 'block' | 'bash' | 'talk' | 'rumble' | 'holy'
 interface Opt { pos?: THREE.Vector3; vol?: number; pitch?: number }
 type Synth = (s: Sfx, t: number, out: AudioNode, p: number) => void
 
@@ -116,5 +116,9 @@ const SYNTH: Record<SfxName, Synth> = {
   // ---------- เหตุการณ์ ----------
   victory: (s, t, o) => { [392, 494, 587, 784].forEach((f, i) => s.tone(o, t + i * .16, 'triangle', f, f, 1.6 - i * .1, .16, .02)); [784, 988, 1175].forEach(f => s.tone(o, t + .7, 'sine', f, f, 2.2, .08, .1)) },
   travel: (s, t, o) => { s.noise(o, t, 'bandpass', 200, 2400, .9, .35, 1.5, .4); s.tone(o, t + .2, 'sine', 220, 440, .7, .08, .3) },
+  // ---------- เนื้อเรื่อง ----------
+  talk: (s, t, o, p) => { s.tone(o, t, 'triangle', 330 * p, 300 * p, .06, .1, .004) },
+  rumble: (s, t, o) => { s.tone(o, t, 'sine', 48, 34, 2.4, .8, .3); s.tone(o, t, 'triangle', 71, 52, 2, .25, .4) },
+  holy: (s, t, o, p) => { [392, 494, 587, 740, 988].forEach((f, i) => s.tone(o, t + i * .13, 'sine', f * p, f * p, 2.4, .09, .25)) },
   crackle: (s, t, o, p) => { s.noise(o, t, 'highpass', 2500 * p, 1500, .03 + Math.random() * .03, .3, 1, .001) },
 }

@@ -199,3 +199,10 @@ class SkillFx {
   }
 }
 export const skillFx = new SkillFx()
+
+/** ร่างแสงโปร่งใส เห็นชัดที่ขอบ (เงาตามตัวของฮีโร่ และเทพธิดา) */
+export const spiritMat = (color: THREE.ColorRepresentation) => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uC: { value: new THREE.Color(color) }, uA: { value: 0 }, uT: { value: 0 } },
+  vertexShader: '#include <common>\n#include <skinning_pars_vertex>\nvarying float vF; void main(){\n#include <beginnormal_vertex>\n#include <skinbase_vertex>\n#include <skinnormal_vertex>\n#include <begin_vertex>\n#include <skinning_vertex>\n vec4 mv = modelViewMatrix * vec4(transformed, 1.); vec3 n = normalize(normalMatrix * objectNormal); vF = pow(clamp(1. - abs(dot(n, normalize(-mv.xyz))), 0., 1.), 2.2); gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'varying float vF; uniform vec3 uC; uniform float uA; void main(){ gl_FragColor = vec4(uC * (vF * .9 + .06) * uA, 1.); }',
+})

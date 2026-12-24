@@ -4,13 +4,13 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { held, moveVec, peek, take } from './input.ts'
 import { bakeMoves, MOVE_NAMES } from './anim.ts'
-import { guardDome, impact, skillFx, SwordTrail } from './fx.ts'
+import { guardDome, impact, skillFx, spiritMat, SwordTrail } from './fx.ts'
 import { Cape, HeroSkin, ornaments, OUTFITS, type Outfit } from './outfit.ts'
 import { collide, type Colliders } from './island.ts'
 import type { SfxName } from './sfx.ts'
 import { GREATSWORD as GS, SWORD_SHIELD as SS, WEAPON_MESHES, WEAPONS, type SkillKey, type Swing, type Weapon } from './weapons.ts'
 
-type State = 'move' | 'roll' | 'attack' | 'sit' | 'stand' | 'hurt' | 'heal' | 'dead' | 'guard' | 'block' | 'bash' | 'leap' | 'slam'
+type State = 'move' | 'roll' | 'attack' | 'sit' | 'stand' | 'hurt' | 'heal' | 'dead' | 'guard' | 'block' | 'bash' | 'leap' | 'slam' | 'scene'
 const WALK = 3.2, RUN = 6.2, GRAV = 30, JUMP = 10.5
 export const RADIUS = .35
 /** ค่าพลังตัวละคร (ดาเมจและสตามินาตอนฟันอยู่ที่อาวุธ ดู weapons.ts) */
@@ -18,7 +18,7 @@ export const STATS = { hp: 100, st: 100, flasks: 3, flaskHeal: 45, stRoll: 22, s
 /** การพุ่งที่ชนแล้วทำดาเมจ (โล่กระแทก / แทงพุ่ง) */
 interface Dash { dmg: number; time: number; stop: boolean; stagger: boolean }
 export interface AimTarget { p: THREE.Vector3; r: number }
-const ONCE = ['Jump_Start', 'Dodge_Forward', '1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', 'Sit_Floor_Down', 'Sit_Floor_StandUp', 'Hit_A', 'Death_A', 'Use_Item', 'Block', 'Block_Hit', 'Block_Attack', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Spin', '2H_Melee_Attack_Stab', ...MOVE_NAMES]
+const ONCE = ['Lie_StandUp', 'Interact', 'Jump_Start', 'Dodge_Forward', '1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', 'Sit_Floor_Down', 'Sit_Floor_StandUp', 'Hit_A', 'Death_A', 'Use_Item', 'Block', 'Block_Hit', 'Block_Attack', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Spin', '2H_Melee_Attack_Stab', ...MOVE_NAMES]
 
 export class Player {
   root = new THREE.Group(); vel = new THREE.Vector3(); state: State = 'move'; grounded = true; blob: THREE.Mesh
@@ -35,6 +35,10 @@ export class Player {
   bashId = 0
   /** ลงพื้นจากกระโดดฟาด: ตำแหน่งที่ฟาด */
   onSlam: (at: THREE.Vector3) => void = () => {}
+  /** ซ่อนตัวในคัตซีน */
+  hidden = false
+  /** ไฟต์ที่ตายไม่ได้: เลือดหมดแล้วเรียกอันนี้แทน */
+  onFall?: () => void
   /** สั่นกล้อง */
   onQuake: (v: number) => void = () => {}
   /** การพุ่งที่กำลังทำ */
@@ -93,11 +97,7 @@ export class Player {
   }
   private makeGhosts(src: THREE.Object3D) {
     for (let i = 0; i < 6; i++) {
-      const mat = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uC: { value: new THREE.Color() }, uA: { value: 0 } },
-        vertexShader: '#include <common>\n#include <skinning_pars_vertex>\nvarying float vF; void main(){\n#include <beginnormal_vertex>\n#include <skinbase_vertex>\n#include <skinnormal_vertex>\n#include <begin_vertex>\n#include <skinning_vertex>\n vec4 mv = modelViewMatrix * vec4(transformed, 1.); vec3 n = normalize(normalMatrix * objectNormal); vF = pow(clamp(1. - abs(dot(n, normalize(-mv.xyz))), 0., 1.), 2.2); gl_Position = projectionMatrix * mv; }',
-        fragmentShader: 'varying float vF; uniform vec3 uC; uniform float uA; void main(){ gl_FragColor = vec4(uC * (vF * .9 + .06) * uA, 1.); }',
-      })
+      const mat = spiritMat(0xffffff)
       const root = SkeletonUtils.clone(src), nodes: THREE.Object3D[] = []; root.scale.setScalar(.72); root.traverse(o => { nodes.push(o); const x = o as THREE.Mesh; if (x.isMesh) { x.material = mat; x.frustumCulled = false } }); root.visible = false
       this.ghostMat.push(mat); this.ghostList.push({ root, nodes, t: 9 }); this.ghosts.add(root)
     }
@@ -163,6 +163,13 @@ export class Player {
     this.state = 'sit'; this.vel.set(0, 0, 0); this.face = Math.atan2(at.x - this.root.position.x, at.z - this.root.position.z)
     this.play('Sit_Floor_Down', .2); this.timer = this.clipLen('Sit_Floor_Down'); this.onSitDone = done
   }
+  // ---------- คัตซีน ----------
+  /** ปลายทางที่เดินไปเองในคัตซีน และเวลาในคลิปที่จะค้างท่าไว้ */
+  goal?: THREE.Vector3; private freeze = 0
+  /** เข้า/ออกโหมดคัตซีน: ยืนนิ่ง ไม่รับปุ่ม ไม่โดนดาเมจ */
+  scene(on: boolean) { this.goal = undefined; this.freeze = 0; this.guardT = 0; this.charging = false; this.inv = 0; this.root.position.y = 0; this.grounded = true; this.vel.set(0, 0, 0); this.cur?.setEffectiveTimeScale(1); this.state = on ? 'scene' : 'move'; this.play(this.weapon.idle, .2) }
+  pose(name: string, speed = 1, freeze = 0, fade = .15) { this.goal = undefined; this.freeze = freeze; this.play(name, fade, speed, true) }
+  turn(at: THREE.Vector3) { this.face = Math.atan2(at.x - this.root.position.x, at.z - this.root.position.z) }
   stand() { if (this.state !== 'sit') return; this.state = 'stand'; this.play('Sit_Floor_StandUp', .15); this.timer = this.clipLen('Sit_Floor_StandUp') * .85 }
 
   /** โดนโจมตี: คืน true ถ้าโดนจริง (กลิ้งช่วงต้นหรือเพิ่งโดนตีจะไม่โดน) */
@@ -175,11 +182,12 @@ export class Player {
       this.vel.set(dx / d * 3, 0, dz / d * 3); this.face = Math.atan2(-dx, -dz); this.play('Block_Hit', .05, 1.4, true); this.onSfx('block'); impact.flash(this.root.position.clone().add(new THREE.Vector3(-dx / d, 1, -dz / d)), 2.8, 0x9fd8ff)
       return false
     }
-    this.hp = Math.max(0, this.hp - dmg); this.inv = .6
+    if (this.state === 'scene') return false
+    this.hp = Math.max(this.onFall ? 1 : 0, this.hp - dmg); this.inv = .6
     const dx = this.root.position.x - from.x, dz = this.root.position.z - from.z, d = Math.hypot(dx, dz) || 1
     this.vel.set(dx / d * knock, 3.5, dz / d * knock); this.grounded = false
     if (this.hp <= 0) { this.state = 'dead'; this.play('Death_A', .1); this.onSfx('hurt'); this.onSfx('die'); return true }
-    this.onSfx('hurt')
+    this.onSfx('hurt'); if (this.onFall && this.hp <= 1) this.onFall()
     this.state = 'hurt'; this.timer = .5; this.combo = 0; this.face = Math.atan2(-dx, -dz); this.play('Hit_A', .05, 1.2, true)
     return true
   }
@@ -191,6 +199,10 @@ export class Player {
     const lockFace = () => { if (aim) this.face = Math.atan2(aim.x - p.x, aim.z - p.z) }
     const damp = (k: number) => { this.vel.x *= Math.pow(k, dt); this.vel.z *= Math.pow(k, dt) }
     if (this.state === 'dead') damp(.01)
+    else if (this.state === 'scene') {
+      if (this.freeze && this.cur && this.cur.time >= this.freeze) this.cur.setEffectiveTimeScale(0)
+      if (this.goal) { const dx = this.goal.x - p.x, dz = this.goal.z - p.z, d = Math.hypot(dx, dz), s = Math.min(d, 2.8 * dt); if (d < .05) { this.goal = undefined; this.play(this.weapon.idle, .25) } else { p.x += dx / d * s; p.z += dz / d * s; this.face = Math.atan2(dx, dz); this.play('Walking_A', .15, .9) } }
+    }
     else if (this.state === 'sit') {
       if (this.timer <= 0 && this.cur === this.acts.get('Sit_Floor_Down')) { this.play('Sit_Floor_Idle', .3); this.onSfx('sit'); this.onSitDone?.(); this.onSitDone = undefined }
       if (this.timer < -.2 && (mv.len > .3 || take('jump') || take('roll') || take('use'))) this.stand()
@@ -290,7 +302,7 @@ export class Player {
     let d = this.face - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); this.root.rotation.y += d * Math.min(1, (this.state === 'roll' || this.state === 'attack' || this.state === 'bash' || this.state === 'leap' ? 30 : 14) * dt)
     this.blob.position.set(p.x, .03, p.z); const s = 1 / (1 + p.y * .25); this.blob.scale.setScalar(s); (this.blob.material as THREE.MeshBasicMaterial).opacity = .35 * s
     // กะพริบตอนอมตะหลังโดนตี
-    this.root.visible = this.state === 'dead' || this.inv <= 0 || Math.floor(this.inv * 20) % 2 === 0
+    this.root.visible = !this.hidden && (this.state === 'dead' || this.inv <= 0 || Math.floor(this.inv * 20) % 2 === 0); this.blob.visible = !this.hidden
     this.mixer.update(dt); this.effects(dt)
   }
   private grass = 0
