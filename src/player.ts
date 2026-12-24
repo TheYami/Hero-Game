@@ -24,7 +24,7 @@ export class Player {
   root = new THREE.Group(); vel = new THREE.Vector3(); state: State = 'move'; grounded = true; blob: THREE.Mesh
   hp = STATS.hp; st = STATS.st; flasks = STATS.flasks
   /** เวลาที่ยังติดเมือก (วินาที) */
-  slow = 0
+  slow = 0; /** พื้นลื่น: เวลาที่เหลือ */ slip = 0
   swingId = 0
   /** อาวุธที่สวม กำหนดชุดสกิล Q E R */
   weapon: Weapon = WEAPONS.swordShield
@@ -155,7 +155,7 @@ export class Player {
 
   place(p: THREE.Vector3, face: number) { this.root.position.copy(p); this.face = face; this.root.rotation.y = face; this.vel.set(0, 0, 0) }
   /** ฟื้นที่กองไฟ: เลือด สตามินา ยา เต็ม */
-  refill() { this.hp = STATS.hp; this.st = STATS.st; this.flasks = STATS.flasks; this.slow = 0; this.cd = { q: 0, e: 0, r: 0 } }
+  refill() { this.hp = STATS.hp; this.st = STATS.st; this.flasks = STATS.flasks; this.slow = 0; this.slip = 0; this.cd = { q: 0, e: 0, r: 0 } }
   respawn(p: THREE.Vector3, face: number) { this.refill(); this.place(p, face); this.state = 'move'; this.grounded = true; this.inv = 0; this.combo = 0; this.guardT = 0; this.play('Idle', 0, 1, true) }
 
   sit(at: THREE.Vector3, done?: () => void) {
@@ -192,9 +192,16 @@ export class Player {
     return true
   }
 
+  /** โดนลวก: เสียเลือดโดยไม่กระเด็น คืน true ถ้าโดน */
+  scald(dmg: number) {
+    if (this.state === 'dead' || this.state === 'scene' || this.state === 'leap' || this.dashing || (this.state === 'roll' && this.rollT < STATS.rollInvuln)) return false
+    this.hp = Math.max(this.onFall ? 1 : 0, this.hp - dmg); if (this.hp <= 0) { this.state = 'dead'; this.vel.set(0, 0, 0); this.play('Death_A', .1); this.onSfx('die') }
+    return true
+  }
+
   update(dt: number, camYaw: number, col: Colliders, aim?: THREE.Vector3) {
     const p = this.root.position, mv = moveVec(), slowMul = this.slow > 0 ? STATS.slowMul : 1
-    this.timer -= dt; this.inv -= dt; this.slow -= dt; this.stDelay -= dt; this.guardT -= dt
+    this.timer -= dt; this.inv -= dt; this.slow -= dt; this.slip -= dt; this.stDelay -= dt; this.guardT -= dt
     for (const k of ['q', 'e', 'r'] as SkillKey[]) this.cd[k] = Math.max(0, this.cd[k] - dt)
     const lockFace = () => { if (aim) this.face = Math.atan2(aim.x - p.x, aim.z - p.z) }
     const damp = (k: number) => { this.vel.x *= Math.pow(k, dt); this.vel.z *= Math.pow(k, dt) }
@@ -272,7 +279,7 @@ export class Player {
     if (this.state === 'move') {
       // ทิศทางอิงกล้อง: ดันขึ้น = เดินออกจากกล้อง
       const sx = Math.sin(camYaw), cz = Math.cos(camYaw), wx = mv.x * cz + mv.y * sx, wz = -mv.x * sx + mv.y * cz
-      const spd = (mv.len > .7 ? RUN : WALK) * slowMul, k = this.grounded ? 14 : 4
+      const spd = (mv.len > .7 ? RUN : WALK) * slowMul, k = this.grounded ? this.slip > 0 ? 1.7 : 14 : 4
       this.vel.x += (wx * spd - this.vel.x) * Math.min(1, k * dt); this.vel.z += (wz * spd - this.vel.z) * Math.min(1, k * dt)
       if (mv.len > .05) this.face = Math.atan2(wx, wz)
       const spend = (c: number) => { this.st -= c; this.stDelay = .6; return true }
