@@ -6,7 +6,7 @@ export type SfxName =
   | 'swing' | 'roll' | 'jump' | 'land' | 'step' | 'squelch' | 'hurt' | 'heal' | 'die' | 'sit' | 'lock'
   | 'squish' | 'bump' | 'chargeUp' | 'dash' | 'plop' | 'thud' | 'boing' | 'slam' | 'warn' | 'spit' | 'splat'
   | 'stick' | 'beep' | 'boom' | 'swell' | 'pop' | 'gloop' | 'roar' | 'bossDie' | 'victory' | 'travel' | 'crackle'
-  | 'tell' | 'huff' | 'scrape' | 'inflate' | 'guard' | 'block' | 'bash' | 'talk' | 'rumble' | 'holy' | 'crown' | 'zap'
+  | 'tell' | 'huff' | 'scrape' | 'inflate' | 'guard' | 'block' | 'bash' | 'talk' | 'rumble' | 'holy' | 'crown' | 'zap' | 'ray'
 interface Opt { pos?: THREE.Vector3; vol?: number; pitch?: number }
 type Synth = (s: Sfx, t: number, out: AudioNode, p: number) => void
 
@@ -98,6 +98,7 @@ const SYNTH: Record<SfxName, Synth> = {
   tell: (s, t, o) => { s.tone(o, t, 'sine', 1760, 1760, .3, .16, .003); s.tone(o, t, 'triangle', 2637, 2637, .22, .06, .003); s.noise(o, t, 'highpass', 7000, 9000, .12, .05) },
   crown: (s, t, o, p) => { [1318, 1975, 2794].forEach((f, i) => s.tone(o, t + i * .03, 'triangle', f * p, f * p * .97, .6 - i * .12, .12, .002)); s.noise(o, t, 'bandpass', 3000, 6000, .25, .14, 3) },
   zap: (s, t, o, p) => { for (let i = 0; i < 4; i++) s.noise(o, t + i * .045, 'bandpass', 3800 * p, 1200, .05, .4, 4, .001); s.tone(o, t, 'sawtooth', 190 * p, 70, .22, .14, .002) },
+  ray: (s, t, o, p) => { s.tone(o, t, 'sine', 1500 * p, 420 * p, .28, .16, .004); s.tone(o, t, 'triangle', 2250 * p, 700 * p, .2, .06, .004); s.noise(o, t, 'bandpass', 5200 * p, 1400, .26, .22, 1.6, .006) },
   huff: (s, t, o) => { s.goo(o, t, 95, 70, .45, .5, 6); s.noise(o, t + .05, 'lowpass', 500, 150, .4, .3, 1, .12) },
   scrape: (s, t, o, p) => { s.noise(o, t, 'bandpass', 380 * p, 160 * p, .16, .35, 2, .01); s.tone(o, t, 'sine', 70, 50, .12, .2) },
   inflate: (s, t, o, p) => { s.goo(o, t, 120 * p, 520 * p, .7, .4, 7); s.noise(o, t, 'bandpass', 400, 1600, .7, .12, 4, .4) },

@@ -2,7 +2,8 @@
 // แต่ละบทเป็น generator: yield ตัวเลข = รอกี่วินาที, yield ฟังก์ชัน = รอจนเป็นจริง
 import * as THREE from 'three'
 import { Actor } from './actor.ts'
-import { DemonKing, Imp, type Stage } from './foe.ts'
+import { DemonKing, KING, type Stage } from './foe.ts'
+import { Horde } from './horde.ts'
 import { impact, skillFx, spiritMat } from './fx.ts'
 import type { Hud } from './hud.ts'
 import { flush, gate, tapped } from './input.ts'
@@ -20,7 +21,7 @@ export interface Shot { p0: THREE.Vector3; p1: THREE.Vector3; l0: THREE.Vector3;
 export interface Prey { pos: THREE.Vector3; focus: THREE.Vector3; hitR: number }
 export interface StoryEnv {
   scene: THREE.Scene; hero: Player; hud: Hud; sfx: Sfx; kingdom: Kingdom; stage: Stage
-  setZone: (z: StoryZone) => void; omen: () => void; aimCam: (yaw?: number) => void; shake: (v: number) => void
+  setZone: (z: StoryZone) => void; omen: () => void; aimCam: (yaw?: number) => void; /** ใส่/ถอดพลังองครักษ์ */ power: (v: boolean) => void; shake: (v: number) => void
   save: (c: Chapter) => void; ending: () => void
 }
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
@@ -36,7 +37,7 @@ export class Story {
   private box = document.getElementById('talk')!; private narr = document.getElementById('narr')!; private ui = document.getElementById('ui')!; private questEl = document.getElementById('quest')!; private skipEl = document.getElementById('skip')!
   private line?: { el: HTMLElement; chars: string[]; n: number; voice: number; done: boolean }
   private cast: Actor[] = []; private princess: Actor; private baker: Actor; private child: Actor; private guard: Actor; private goddess: Actor
-  imps: Imp[] = []; king: DemonKing
+  horde: Horde; king: DemonKing
   private follow = false; private orb: THREE.Mesh; private orbMat: THREE.ShaderMaterial; private blast: THREE.Mesh; private blastMat: THREE.ShaderMaterial; private blastT = -1
   private glow = 0; private kids = 0
   private e: StoryEnv; private lastHit = -1; private hits = 0; private rolled = false; private wob = 0
@@ -44,7 +45,7 @@ export class Story {
   constructor(e: StoryEnv) {
     this.e = e; const mk = (k: keyof typeof FOLK) => { const a = new Actor(makeFolk(k), FOLK[k].scale, { eye: k === 'child' ? 1.29 : 1.25, mood: FOLK[k].mood }).addTo(e.scene); this.cast.push(a); return a }
     this.princess = mk('princess'); this.baker = mk('baker'); this.child = mk('child'); this.guard = mk('oldGuard'); this.goddess = mk('goddess')
-    for (let i = 0; i < 4; i++) { const m = new Imp(i, e.hero, e.stage); m.addTo(e.scene); this.imps.push(m) }
+    this.horde = new Horde(e.hero, e.stage); e.scene.add(this.horde.mesh)
     this.king = new DemonKing(e.hero, e.stage); this.king.addTo(e.scene)
     const ball = new THREE.SphereGeometry(1, 40, 28); this.orbMat = spiritMat(0xff2a4a); this.orb = new THREE.Mesh(ball, this.orbMat); this.blastMat = spiritMat(0xff6a2a); this.blastMat.side = THREE.DoubleSide; this.blast = new THREE.Mesh(ball, this.blastMat); e.scene.add(this.orb, this.blast)
     const lens = new THREE.Shape(); lens.moveTo(-1, .1); lens.quadraticCurveTo(0, .55, 1, -.35); lens.quadraticCurveTo(0, -.45, -1, .1); const slit = new THREE.Shape(); slit.ellipse(.05, .02, .1, .33, 0, Math.PI * 2, false, 0)
@@ -58,13 +59,13 @@ export class Story {
   private eyes = new THREE.Group(); private eyeT = -1
   private poke = false; private dt = 0
   /** ทุกตัวขึ้นจอพร้อมกันครั้งหนึ่งตอนโหลด เพื่อเตรียม shader */
-  warm(v: boolean) { for (const a of [...this.cast, ...this.imps, this.king]) a.show(v); this.king.warmFx(v); this.orb.visible = this.blast.visible = this.eyes.visible = v }
-  private clear() { this.warm(false); this.follow = this.duel = false; this.kids = 0; this.blastT = this.eyeT = -1; this.glow = 0; this.quest(''); this.e.hero.onFall = undefined; this.e.hero.hidden = false; this.e.kingdom.pyre.light(true, true); this.e.kingdom.pyre.sword.visible = true; for (const a of this.cast) { a.idle = 'Idle'; a.feel() } }
+  warm(v: boolean) { for (const a of [...this.cast, this.king]) a.show(v); this.horde.warm(v); this.king.warmFx(v); this.orb.visible = this.blast.visible = this.eyes.visible = v }
+  private clear() { this.warm(false); this.follow = this.duel = this.crowd = false; this.kids = 0; this.blastT = this.eyeT = -1; this.glow = 0; this.quest(''); this.e.hero.hidden = false; this.e.kingdom.pyre.light(true, true); this.e.kingdom.pyre.sword.visible = true; for (const a of this.cast) { a.idle = 'Idle'; a.feel() } }
 
   // ---------- เริ่มบท ----------
   begin(c: Chapter, retry = false) {
-    this.on = true; this.chapter = c; this.clear(); this.e.save(c); this.wait = 0; this.skipping = false
-    this.run = c === 'day' ? this.day() : c === 'night' ? this.night(retry) : c === 'king' ? this.duelKing(retry) : this.prayer()
+    this.on = true; this.chapter = c; this.clear(); this.e.power(c !== 'prayer'); this.e.save(c); this.wait = 0; this.skipping = false
+    this.run = c === 'day' ? this.day() : c === 'night' ? this.night(retry) : c === 'king' ? this.duelKing() : this.prayer()
   }
   /** ตายกลางบท: เริ่มช่วงต่อสู้ใหม่ ไม่ต้องดูคัตซีนซ้ำ */
   retry() { this.begin(this.chapter, true); this.reviving = true }
@@ -136,7 +137,7 @@ export class Story {
         this.scene(false); this.hits = 0
         this.quest('ฟันหุ่นฟาง 0/3', key('คลิกซ้าย', 'ฟัน')); yield () => { this.quest(`ฟันหุ่นฟาง ${Math.min(3, this.hits)}/3`, key('คลิกซ้าย', 'ฟัน')); return this.hits >= 3 }
         this.rolled = false; this.quest('กลิ้งหลบ', key('Shift', 'กลิ้ง')); yield () => this.rolled && hero.state === 'move'
-        let used = false; this.quest('ใช้สกิลของอาวุธ', key('Q', '') + key('E', '') + key('R', 'สกิล')); yield () => { used ||= hero.state === 'guard' || hero.state === 'bash' || hero.state === 'leap'; return used && hero.state === 'move' }
+        let used = false; this.quest('ใช้สกิลของอาวุธ', key('Q', '') + key('E', '') + key('R', 'สกิล')); yield () => { used ||= hero.state === 'cast' || hero.state === 'bash' || hero.state === 'leap'; return used && hero.state === 'move' }
         this.quest(''); this.scene(true); a.look(hero.root.position); hero.turn(a.pos); this.close(a, 2.7, -.85); a.act('Cheer'); yield* this.say('ทหารเฒ่า', 'ดี! มีเจ้าอยู่ ข้าก็นอนตาหลับ')
       }
       this.scene(false); if (a === this.child) this.kids = 1; this.quest(`ทักทายชาวบ้าน ${met.size}/3`, met.size < 2 ? moveKeys : '')
@@ -157,9 +158,9 @@ export class Story {
 
   // ---------- บทที่ 2: คืนที่ถูกเผา ----------
   private *night(retry: boolean): Script {
-    const e = this.e, { hero } = e, P = this.princess
+    const e = this.e, { hero } = e, P = this.princess, key = (k: string, t: string) => `<span><kbd>${k}</kbd>${t}</span>`
     if (retry) { yield* this.black(true); e.hud.banner('', '') } else e.hud.curtain(true, '#000', true)
-    this.scene(true); e.setZone('siege'); hero.respawn(V(0, 0, -8.6), 0); hero.scene(true); this.guard.sad(true).show(true).place(-2.6, 5.4, 2.4); this.guard.play('Lie_Idle', 0); this.guard.idle = 'Lie_Idle'; this.imps.forEach(i => i.reset(0, 40).show(false))
+    this.scene(true); e.setZone('siege'); hero.respawn(V(0, 0, -8.6), 0); hero.scene(true); this.guard.sad(true).show(true).place(-2.6, 5.4, 2.4); this.guard.play('Lie_Idle', 0); this.guard.idle = 'Lie_Idle'; this.horde.muster()
     if (!retry) {
       P.feel('fear').show(true).place(.9, -9.4, 0); P.idle = 'Fear'; this.baker.feel('fear').show(true).place(-3.8, -5, 0); this.child.feel('fear').show(true).place(-2.8, -6, 0); yield .9; e.sfx.play('boom', { vol: .8 })
       this.cut(V(-6, 6, 16), V(0, 3, -4), V(5, 4, 13), V(0, 3, -8), 7, 52); yield* this.black(false); e.shake(.6); yield 1.4; e.sfx.play('boom', { vol: .6, pitch: .8 }); e.shake(.5); yield 1.2
@@ -168,38 +169,34 @@ export class Story {
       this.closeHero(2.6, -.85); hero.pose('Interact'); yield 1.2; this.close(P, 2.6, .85); P.sad(true); P.idle = 'Pray'; yield* this.say('เจ้าหญิง', '…เข้าใจแล้ว ฉันจะรออยู่ในปราสาท เธอต้องกลับมานะ')
       this.hush(); P.speed = 5; P.goal = V(0, 0, CASTLE_Z + .9); hero.turn(V(0, 0, 10)); this.cut(V(2.4, 1.6, -5.6), V(0, 1.2, -11), V(2.2, 1.6, -6), V(0, 1.3, -13), 2, 46); yield () => !P.goal; P.show(false)
     } else yield* this.black(false)
-    // ศึกสามระลอก
-    const WAVES = [[[-2.3, 9.4], [2.3, 9.4]], [[-7.6, 4], [7.6, 3], [0, 11]], [[-7, -3], [7, -3], [-3.4, 10], [3.4, 10]]], total = 9; let down = 0
-    if (!retry) { this.wave(WAVES[0]); this.cut(V(.6, .7, 4.7), V(0, .9, 9.4), V(.2, .9, 5.3), V(0, .8, 9.4), 2.2, 50); e.sfx.play('roar', { pitch: 1.5, vol: .7 }); yield .3; for (const i of this.imps) if (i.root.visible) i.act('Taunt'); yield 1.9 }
-    this.scene(false)
-    for (const [n, w] of WAVES.entries()) {
-      if (n || retry) this.wave(w)
-      for (const i of this.imps) if (i.root.visible) i.wake()
-      const base = down; yield () => { const d = this.imps.slice(0, w.length).filter(i => i.dead).length; down = base + d; this.quest(`ปราบลูกน้องปีศาจ ${down}/${total}`, hero.hp < 60 && hero.flasks ? '<span><kbd>1</kbd>ดื่มยา</span>' : ''); return d === w.length && !hero.dead }
-      yield 1.3
+    // กองทัพปีศาจทั้งเมือง
+    const H = this.horde
+    if (!retry) {
+      this.hush(); this.cut(V(4.6, .8, 3.4), V(0, 1.2, 12), V(-3.4, 1.1, 3.8), V(0, 1.2, 12), 3, 52); e.sfx.play('roar', { pitch: 1.4, vol: .8 }); e.shake(.4); H.taunt(); yield 2.8
+      this.cut(V(-1.6, 1.5, -12.4), V(.4, 1.1, 0), V(-2.3, 3.9, -13.4), V(.2, .9, 0), 3, 52); hero.pose('X_Call', .7); e.sfx.play('holy', { pitch: 1.3 }); H.taunt(); yield .5; e.sfx.play('roar', { pitch: 1.1, vol: .7 }); yield 2.4
     }
+    this.scene(false); this.crowd = true; H.charge(); this.quest('ปราบกองทัพปีศาจ', key('Q', 'พันดาบแสง') + key('E', 'ฉีกรุ่งอรุณ') + key('R', 'ดาบพิพากษา'))
+    let low = false; yield () => { const need = hero.hp < 45 && hero.flasks > 0; if (need !== low) { low = need; this.quest('ปราบกองทัพปีศาจ', low ? key('1', 'ดื่มยา') : '') } return !H.left && !hero.dead }
+    yield 1.8; this.crowd = false
     this.quest('')
     this.scene(true); const G = this.guard; hero.place(V(-1.5, 0, 6.6), -2.4); G.place(-2.6, 5.4, 2.4); hero.pose('X_Plant', 1, .4); this.cut(V(-1.2, 1.6, 2.4), V(-2.1, .7, 5.9), V(-1.5, 1.4, 2.9), V(-2.1, .7, 5.9), 6, 40); yield .6
     yield* this.say('ทหารเฒ่า', 'ไอ้หนู… พวกนั้นแค่ตัวล่อ'); yield* this.say('ทหารเฒ่า', 'ตัวจริงมัน… อยู่ที่ปราสาท ไปหาเจ้าหญิง… เร็ว…'); e.sfx.play('rumble'); e.shake(.8); yield .6; yield* this.black(true)
     this.begin('king')
   }
-  private wave(at: number[][]) { at.forEach(([x, z], i) => { const m = this.imps[i]; m.reset(x, z).show(true); m.look(this.e.hero.root.position); m.root.rotation.y = m.face; const p = V(x, .4, z); skillFx.motes(p, 26, 0xff3a2a, 3, .5, .8, 1.5); skillFx.pulse(p, 2, 0xff3a2a) }); this.e.sfx.play('tell', { pitch: .5 }) }
 
-  // ---------- ราชาปีศาจ: ไฟต์ที่ไม่มีวันชนะ ----------
-  private *duelKing(retry: boolean): Script {
-    const e = this.e, { hero } = e, K = this.king, P = this.princess; void retry
-    e.hud.curtain(true, '#000', true); this.scene(true); e.setZone('siege'); hero.respawn(V(0, 0, -4), Math.PI); hero.scene(true); K.rest(); P.feel('fear').show(true).place(0, CASTLE_Z + 1.2, 0); P.idle = 'Fear'; K.show(true).place(0, -9.6, 0, 9); K.idle = 'Hover'; K.play('Hover', 0); this.imps.forEach(i => i.show(false))
+  // ---------- ราชาปีศาจ: เลือดเขาลดถึง KING.breakAt หรือเราล้มก่อน ก็เข้าคัตซีน ----------
+  private *duelKing(): Script {
+    const e = this.e, { hero } = e, K = this.king, P = this.princess
+    e.hud.curtain(true, '#000', true); this.scene(true); e.setZone('siege'); hero.respawn(V(0, 0, -4), Math.PI); hero.scene(true); K.rest(); P.feel('fear').show(true).place(0, CASTLE_Z + 1.2, 0); P.idle = 'Fear'; K.show(true).place(0, -9.6, 0, 9); K.idle = 'Hover'; K.play('Hover', 0)
     yield .5; this.cut(V(-4.4, 2, -2.2), V(0, 1.6, -11), V(-4, 1.4, -2.8), V(0, 1.6, -10), 5, 50); yield* this.black(false); yield .4
     let v = 0; yield () => { v += 30 * this.dt; K.pos.y = Math.max(0, K.pos.y - v * this.dt); return K.pos.y <= 0 }
     K.pos.y = 0; K.idle = 'Idle'; K.act('Leap', 1, false, .04); K.rig.play('Leap', .05, 1, 1.12); skillFx.slam(K.pos, 5, 0xff3a2a, 1.4); e.sfx.play('slam'); e.sfx.play('boom'); e.shake(1); yield 1.3
-    this.close(K, 4.4, 1.2, -.5); yield* this.say('ราชาปีศาจ', 'ลูกน้องข้าเก้าตน เจ้าล้มมันคนเดียวรึ'); this.close(P, 2.6, .85); P.look(K.pos); P.act('Reach', 1, true); yield* this.say('เจ้าหญิง', 'หนีไป! เธอสู้มันไม่ได้หรอก!')
+    this.close(K, 4.4, 1.2, -.5); yield* this.say('ราชาปีศาจ', 'กองทัพทั้งกองของข้า… เจ้าล้มมันคนเดียวรึ'); this.close(P, 2.6, .85); P.look(K.pos); P.act('Reach', 1, true); yield* this.say('เจ้าหญิง', 'หนีไป! เธอสู้มันไม่ได้หรอก!')
     this.close(K, 4, -1, -.5); yield* this.say('ราชาปีศาจ', 'ข้ามาเอาแค่สายเลือดนั้น หลีกไปเสีย แล้วเจ้าจะได้ตายเร็วขึ้นหน่อย')
     hero.turn(K.pos); this.closeHero(3, .9, -.2); hero.pose('X_Guard', 1, .3); this.hush(); yield 1; P.free(); K.act('Roar'); this.close(K, 4.6, .7, -.9); e.sfx.play('roar', { pitch: .7 }); e.shake(.9); yield 1.7
-    this.scene(false); this.duel = true; K.fight(); let fell = false; hero.onFall = () => { fell = true }
-    e.sfx.play('roar', { pos: K.pos }); let alive = 0; yield () => { alive += this.dt; return fell || alive > 50 }
-    yield .5
-    // แพ้ตามเรื่อง
-    this.duel = false; hero.onFall = undefined; this.scene(true); K.rest(); yield* this.black(true, '#000', .55); hero.place(V(0, 0, -3.4), Math.PI); K.place(0, -8.4, 0); K.pos.y = 0; P.place(0, CASTLE_Z + 1.6, 0); hero.pose('X_Plant', 1, .4, 0)
+    this.scene(false); this.duel = true; K.fight(); e.sfx.play('roar', { pos: K.pos }); yield () => K.broken || hero.dead
+    if (hero.dead) yield* this.fallen(); else yield* this.broken()
+    yield* this.black(true, '#000', .55); K.free(); K.place(0, -8.4, 0); hero.place(V(0, 0, -3.4), Math.PI); P.place(0, CASTLE_Z + 1.6, 0); P.free(); hero.pose('X_Plant', 1, .4, 0)
     this.cut(V(2.6, 1.1, -.6), V(-.2, 1.2, -5), V(2.2, 1, -.9), V(-.2, 1.3, -5), 6, 42); yield* this.black(false); yield* this.say('ราชาปีศาจ', 'ยังลุกขึ้นอีก… น่าเสียดายที่เจ้าเกิดเป็นมนุษย์')
     this.close(P, 2.6, -.85); yield* this.say('เจ้าหญิง', 'พอได้แล้ว! ฉันจะไปกับเจ้า อย่าทำร้ายเขาอีกเลย!')
     this.hush(); P.speed = 4; P.goal = V(1.9, 0, -9.6); K.look(P.pos); this.cut(V(3.4, 1.7, -4), V(1.1, 1.5, -9), V(3.1, 1.6, -4.5), V(1.2, 1.7, -9), 5, 46); yield () => !P.goal; K.act('Raise', 1, true); P.idle = 'Float'; e.sfx.play('swell'); this.orb.visible = true; this.glow = 1; yield 1.3
@@ -213,6 +210,30 @@ export class Story {
     this.blastT = -1; this.blast.visible = false; P.place(1.9, -9.6, 0, 3.4); K.place(0, -9.6, 0, 2.6); K.idle = 'Hover'; K.free(); K.play('Hover', 0); this.guard.show(false)
     this.cut(V(1.6, .5, .6), V(-.2, 1.6, -5), V(1.9, .7, 1.4), V(.6, 5.4, -9), 5, 50); yield* this.black(false); let up = 0; yield () => { up += this.dt; K.pos.y += 1.5 * this.dt; P.pos.y += 1.5 * this.dt; return up > 3.4 }
     yield* this.black(true, '#000', 1); K.idle = 'Idle'; yield .4; this.begin('prayer')
+  }
+
+  /** เราล้มก่อน: เขายืนมองคนที่นอนอยู่ แล้วเรายังลุกขึ้นมาอีก */
+  private *fallen(): Script {
+    const e = this.e, { hero } = e, K = this.king, P = this.princess
+    this.duel = false; this.scene(true); hero.scene(true); hero.hp = 40; hero.pose('Death_A', 1, 0, .1); this.hush(); K.rest(); e.sfx.play('boom'); e.shake(.6); yield 1.5
+    yield* this.black(true, '#000', .5); hero.place(V(0, 0, -3.2), Math.PI); K.place(0, -8.4, 0); K.idle = 'Idle'; P.place(1.9, CASTLE_Z + 1.4, 0); P.look(hero.root.position)
+    this.cut(V(1.9, .5, -.9), V(-.2, .9, -5), V(1.5, .6, -1.3), V(-.2, 1.5, -6), 7, 46); yield* this.black(false, '#000', .5); K.goal = V(0, 0, -6.4); K.speed = 1.8; yield 1.4
+    yield* this.say('ราชาปีศาจ', 'อาวุธของเทพ ในมือของคนตาย'); this.close(P, 2.6, -.85); P.act('Reach', 1, true); yield* this.say('เจ้าหญิง', 'ไม่นะ… ลุกขึ้นสิ ได้โปรด…!'); this.hush()
+  }
+  /** เลือดเขาลดถึงจุด: เข่าทรุดเป็นครั้งแรก แล้วจับเจ้าหญิงมาบังดาบ */
+  private *broken(): Script {
+    const e = this.e, { hero } = e, K = this.king, P = this.princess
+    // เลือดลดถึงจุด: ราชาปีศาจเข่าทรุดเป็นครั้งแรก
+    this.duel = false; this.scene(true); e.shake(1); e.sfx.play('boom'); e.sfx.play('roar', { pitch: .8 }); yield* this.black(true, '#fff', .3); K.rest(); K.place(0, -8.4, 0); hero.place(V(0, 0, -3.2), Math.PI); P.place(0, CASTLE_Z + 1.2, 0); K.act('Stagger', 1, true, .01); hero.pose('X_Heavy', 1.4)
+    this.cut(V(3.4, 1.1, -4.6), V(-.1, 1.5, -8.2), V(2.6, 1, -5.2), V(-.1, 1.4, -8.2), 6, 42); yield* this.black(false, '#fff', .5); skillFx.motes(K.pos.clone().setY(1.8), 40, 0xff3a1a, 3, .6, 1.2, -1); yield 1
+    yield* this.say('ราชาปีศาจ', 'เลือดของข้า… ไม่มีใครทำให้มันไหลได้มาสามร้อยปี'); hero.pose(hero.weapon.idle, 1); this.closeHero(2.8, .8, -.1); this.hush(); yield 1.1
+    K.act('Roar', 1, false, .4); this.close(K, 4.6, .7, -.9); yield .6; e.sfx.play('roar', { pitch: .6 }); e.shake(1); skillFx.slam(K.pos, 6, 0xff2a1a, 1.6); yield 1.1; yield* this.say('ราชาปีศาจ', 'พอแล้ว ข้าเลิกเล่นกับเจ้าแล้ว')
+    // พุ่งไปคว้าตัวเจ้าหญิงมาบังดาบ
+    this.hush(); K.act('Leap', 1.4, false, .08); this.cut(V(-2.6, 2, -.4), V(.6, 1.3, -10), V(-2.2, 1.8, -1), V(.7, 1.3, -11), 2.4, 48); yield .42; e.sfx.play('jump', { pitch: .5 }); { const a = K.pos.clone(), b = V(1.5, 0, -12.4); let j = 0; yield () => { j = Math.min(1, j + this.dt * 2.4); K.pos.lerpVectors(a, b, j); K.pos.y = Math.sin(j * Math.PI) * 3; return j >= 1 }; K.pos.copy(b) }
+    K.face = 0; e.sfx.play('slam'); e.shake(.7); skillFx.slam(K.pos, 3, 0xff3a2a, 1); P.look(hero.root.position); P.act('Reach', 1, true); yield .7; K.act('Raise', 1.4, true); yield* this.say('ราชาปีศาจ', 'ฟันมาสิ อัศวิน แต่ดาบนั่นจะผ่านตัวนางก่อน')
+    this.closeHero(2.6, -.8, -.05); hero.pose('Hit_A', .5, .3); this.hush(); yield 1.2
+    // ลดดาบลงชั่วพริบตาเดียว
+    K.act('Cast', 1.2, false, .15); this.cut(V(4.4, 2.2, -1.4), V(.4, 1.1, -6.4), V(4, 2, -1.6), V(.2, 1, -5), 2, 48); yield .66; e.sfx.play('slam', { pitch: .7 }); for (let i = 0; i < 5; i++) { skillFx.slam(V(1.3 - i * .3, 0, -10.6 + i * 1.75), 1.5 + i * .25, 0xff3a1a, .7); e.sfx.play('boom', { vol: .5, pitch: 1.2 }); e.shake(.6); yield .09 } hero.pose('Death_A', 1.3); yield .6
   }
 
   // ---------- บทที่ 3: คำอธิษฐาน ----------
@@ -231,9 +252,9 @@ export class Story {
     this.hush(); G.act('Spellcast_Raise', 1, true); e.sfx.play('holy', { pitch: 1.2 }); this.cut(at(2.6, 1.3, 4.6), at(0, 1, -.8), at(2.2, 1.2, 4), at(0, 1.1, -.8), 5, 44)
     let r = 0; yield () => { r += this.dt; Y.glow = .25 + r * .9; const q = r * 6; for (const s of [0, Math.PI]) skillFx.motes(at(Math.cos(q + s) * (1.5 - r * .4), .2 + r * .55, Math.sin(q + s) * (1.5 - r * .4)), 2, s ? 0xffa040 : 0xb8a8a0, .3, .15, .9, 1); return r > 2.4 }
     skillFx.motes(at(0, .9, 0), 70, 0xffb050, 4, .5, 1.3, 1.2); skillFx.pulse(at(0, 0, 0), 4, 0xffa040); skillFx.flash(at(0, 1, 0), 0xffb050, 9); hero.hidden = false; hero.place(at(0, .3, 0), 0); hero.scene(true); hero.pose('X_Plant', 1, .4, 0); this.cut(at(-1.9, 1.2, 3.3), at(0, 1, 0), at(-1.5, 1.1, 2.8), at(0, 1.05, 0), 5, 40); yield 1.4
-    G.free(); this.close(G, 3.4, -.5, -.1); yield* this.say('เทพธิดา', 'จงลุกขึ้น ออกเดินทาง ตามหานาง และดับไฟของราชาปีศาจ')
+    G.free(); this.close(G, 3.4, -.5, -.1); yield* this.say('เทพธิดา', 'พลังขององครักษ์มอดไหม้ไปกับร่างเดิมแล้ว'); Y.sword.visible = false; hero.place(at(0, 0, 1.7), 0); hero.pose(hero.weapon.idle, 1, 0, 0); this.cut(at(.9, .75, 4), at(-.3, .55, 1.8), at(.5, .7, 3.7), at(-.35, .5, 1.9), 5, 38); yield* this.say('เทพธิดา', 'ดาบของเจ้าก็เหลือเพียงซากไหม้ แต่ไฟในรอยแตกนั้นยังไม่ดับ'); this.close(G, 3.4, -.5, -.1); yield* this.say('เทพธิดา', 'จงลุกขึ้น ออกเดินทาง ตามหานาง และดับไฟของราชาปีศาจ')
     // กองเถ้ากลายเป็นกองไฟ
-    this.hush(); hero.place(at(1.3, 0, 2), Math.atan2(-1.3, -2)); hero.scene(true); hero.pose(hero.weapon.idle, 1, 0, 0); this.cut(at(-3, 1.5, 4.9), at(.2, 1, 0), at(-2.6, 1.4, 4.3), at(.2, 1.1, 0), 6, 46); Y.light(true); Y.glow = 1.2; e.sfx.play('holy', { pitch: 1.5 }); e.sfx.play('guard', { pitch: .6 }); skillFx.motes(at(0, .6, 0), 50, 0xff9a40, 3.4, .5, 1.1, 2); yield 1.2
+    this.hush(); hero.place(at(1.3, 0, 2), Math.atan2(-1.3, -2)); hero.scene(true); hero.pose(hero.weapon.idle, 1, 0, 0); this.cut(at(-3, 1.5, 4.9), at(.2, 1, 0), at(-2.6, 1.4, 4.3), at(.2, 1.1, 0), 6, 46); Y.sword.visible = true; Y.light(true); Y.glow = 1.2; e.sfx.play('holy', { pitch: 1.5 }); e.sfx.play('guard', { pitch: .6 }); skillFx.motes(at(0, .6, 0), 50, 0xff9a40, 3.4, .5, 1.1, 2); yield 1.2
     yield* this.say('เทพธิดา', 'ตราบใดที่กองไฟยังลุก เจ้าจะไม่มีวันดับสูญ'); yield* this.say('เทพธิดา', 'รอยไหม้ของมันทอดออกไปทางทิศใต้ เบาะแสแรกของเจ้าเริ่มจากที่นั่น')
     this.hush(); G.idle = 'Float'; let u = 0; yield () => { u += this.dt; G.pos.y += u * 3.4 * this.dt; if (Math.random() < .7) skillFx.motes(G.pos.clone().add(V(0, 1, 0)), 1, 0xffd890, .6, 1.1, 1.4, -.5); return u > 2.4 }
     this.clear(); this.scene(false); this.on = false; this.run = undefined; e.save('done'); e.ending()
@@ -243,14 +264,18 @@ export class Story {
   /** ข้อความปุ่มโต้ตอบที่อยากให้ขึ้น */
   ask = ''; private useNow = false; private used() { return this.useNow }
   /** เป้าที่ช่วยเล็งตอนฟัน */
-  targets(): AimTarget[] { return [...this.imps.filter(i => i.root.visible && !i.dead), ...(this.duel ? [this.king] : [])].map(f => ({ p: f.pos, r: f.r })) }
-  slam(at: THREE.Vector3) { for (const i of this.imps) if (i.root.visible) i.slam(at); if (this.duel) this.king.slam(at) }
-  /** ศัตรูที่ใกล้ที่สุดสำหรับล็อกเป้า */
-  prey(): Prey | null {
-    const p = this.e.hero.root.position; if (this.duel) return { pos: this.king.pos, focus: this.king.pos.clone().setY(2.1), hitR: 1.2 }
-    const l = this.imps.filter(i => i.root.visible && !i.dead).sort((a, b) => a.pos.distanceTo(p) - b.pos.distanceTo(p))[0]; return l && l.pos.distanceTo(p) < 16 ? { pos: l.pos, focus: l.pos.clone().setY(.9), hitR: .5 } : null
+  targets(): AimTarget[] { if (this.chapter === 'day') return [{ p: this.e.kingdom.dummy.position, r: .4 }]; return this.duel ? [{ p: this.king.pos, r: this.king.r }] : this.horde.targets() }
+  /** พลังเป็นวงของดาบรุ่งอรุณ: คืนจำนวนตัวที่โดน */
+  smite(at: THREE.Vector3, r: number, dmg: number, force: number, key: number) {
+    if (this.inScene) return 0
+    const d = this.e.kingdom.dummy; if (d.parent?.visible && Math.hypot(d.position.x - at.x, d.position.z - at.z) < r + .4) this.wob = .3
+    const n = this.duel ? this.king.smite(at, r, dmg, key) : this.horde.smite(at, r, dmg, force, key); if (n) this.e.stage.hit(true); return n
   }
-  get bossView() { return this.duel ? { hp: 1, maxHp: 1, rage: 1 } : null }
+  /** กำลังสู้ทั้งกองทัพ (กล้องถอยไกลขึ้น) */
+  crowd = false
+  /** ศัตรูที่ใกล้ที่สุดสำหรับล็อกเป้า */
+  prey(): Prey | null { return this.duel ? { pos: this.king.pos, focus: this.king.pos.clone().setY(2.1), hitR: 1.2 } : this.horde.nearest() ?? null }
+  get bossView() { return this.duel ? { hp: this.king.hp, maxHp: KING.hp, rage: 1 } : null }
   /** วิ่งบทไปหนึ่งเฟรม · take = ปุ่มโต้ตอบถูกกดไหม */
   update(dt: number, use: () => boolean) {
     if (!this.on) return
@@ -267,7 +292,7 @@ export class Story {
     }
     if (this.shot) this.shot.t += dt
     if (!hero.dead) this.reviving = false
-    if (hero.dead && !this.inScene && !this.reviving) { this.imps.forEach(i => i.root.visible && i.tickFoe(dt, false)); this.others(dt); return }
+    if (hero.dead && !this.inScene && !this.reviving && !this.duel) { this.foes(dt); this.others(dt); return }
     if (typeof this.wait === 'number') this.wait -= dt
     for (let guard = 0; guard < 4000 && this.run; guard++) {
       const ok = typeof this.wait === 'number' ? this.wait <= 0 : this.wait(); if (!ok && !(this.skipping && this.inScene)) break
@@ -277,9 +302,7 @@ export class Story {
     this.foes(dt); this.others(dt); this.practice()
   }
   private foes(dt: number) {
-    let busy = this.imps.filter(i => i.root.visible && i.attacking).length; const cap = this.imps.filter(i => i.root.visible && !i.dead).length > 3 ? 2 : 1
-    for (const i of this.imps) { if (!i.root.visible) continue; const was = i.attacking; if (this.inScene) i.update(dt); else i.tickFoe(dt, was || busy < cap); if (!was && i.attacking) busy++; if (i.fade(dt)) i.show(false) }
-    for (const a of this.imps) for (const b of this.imps) if (a !== b && !a.dead && !b.dead && a.root.visible && b.root.visible) { const dx = a.pos.x - b.pos.x, dz = a.pos.z - b.pos.z, d = Math.hypot(dx, dz) || .01; if (d < 1.1) { a.pos.x += dx / d * (1.1 - d) * .5; a.pos.z += dz / d * (1.1 - d) * .5 } }
+    this.horde.update(dt, !this.inScene)
     if (this.king.root.visible) { if (this.duel) this.king.tickFoe(dt, true); else { this.king.update(dt); this.king.effects(dt) } }
   }
   private others(dt: number) {

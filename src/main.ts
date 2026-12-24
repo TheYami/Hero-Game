@@ -15,11 +15,12 @@ import { bindInput, camKeys, look, pollPad, take } from './input.ts'
 import { impact, skillFx } from './fx.ts'
 import { GRADE, MOODS, sky, softDot } from './look.ts'
 import { press, setGrassDensity, wind } from './nature.ts'
-import { OUTFITS, type OutfitId } from './outfit.ts'
+import { OUTFITS, ROYAL, type OutfitId } from './outfit.ts'
 import { Player } from './player.ts'
 import { Sfx } from './sfx.ts'
 import { buildWorld, DOOR_Z, FIRE, relic } from './world.ts'
-import { WEAPONS, type Weapon } from './weapons.ts'
+import { DAWNBLADE, WEAPONS, type WeaponId } from './weapons.ts'
+import { divine } from './divine.ts'
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -46,7 +47,7 @@ const loader = new GLTFLoader(manager)
 const load = (u: string) => loader.loadAsync(u)
 
 const SAVE_KEY = 'hero3d-save'
-const save: { slimeDead?: boolean; weapon?: Weapon['id']; outfit?: OutfitId; outfits?: OutfitId[]; story?: Chapter } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
+const save: { slimeDead?: boolean; weapon?: WeaponId; outfit?: OutfitId; outfits?: OutfitId[]; story?: Chapter } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
 const writeSave = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save))
 
 type Zone = 'camp' | 'arena' | 'kingdom' | 'siege' | 'ruins'
@@ -61,13 +62,13 @@ async function start() {
   const [knight, ...props] = await Promise.all([load('models/Knight.glb'), ...MODELS.map(m => load(`models/dungeon/${m}.glb`))])
   const models: Record<string, GLTF> = Object.fromEntries(MODELS.map((m, i) => [m, props[i]]))
   const world = buildWorld(models), arena = buildArena(); const kingdom = buildKingdom(); scene.add(world.root, arena.root, kingdom.root)
-  const hero = new Player(knight); scene.add(hero.root, hero.blob, hero.trail.mesh, hero.trail.glow, impact.root, skillFx.root, hero.ghosts, hero.cape.mesh); hero.setWeapon(WEAPONS[save.weapon ?? 'swordShield'] ?? WEAPONS.swordShield)
+  const hero = new Player(knight); scene.add(hero.root, hero.blob, hero.trail.mesh, hero.trail.glow, impact.root, skillFx.root, divine.root, hero.ghosts, hero.cape.mesh); hero.setWeapon(WEAPONS[save.weapon ?? 'swordShield'] ?? WEAPONS.swordShield)
   // ของที่ซ่อนอยู่ในซากเมือง
   const box = models.chest.scene.clone(true), lid = box.getObjectByName('chest_lid')!, altar = relic(new THREE.Vector3(-5.2, 0, 19.2), 0xffe08a, softDot()); box.position.set(8.4, 0, -11.4); box.rotation.y = -.5; box.traverse(o => { o.castShadow = o.receiveShadow = true }); kingdom.after.add(box, altar.root)
   const boss = new KingSlime(hero); boss.reset(); arena.root.add(boss.root, boss.fx) // ห้องทดสอบ: สู้ซ้ำได้เสมอ
   const hud = new Hud(BOSS_NAME), sfx = new Sfx()
   // สลับอาวุธที่หน้าต่างอุปกรณ์ข้างกองไฟ จำไว้ในเซฟ
-  hud.onPickWeapon = w => { hero.setWeapon(w); save.weapon = w.id; writeSave(); sfx.play('guard') }
+  hud.onPickWeapon = w => { hero.setWeapon(w); save.weapon = w.id as WeaponId; writeSave(); sfx.play('guard') }
   // ชุดที่หาเจอแล้ว สวมที่หน้าต่างเดียวกัน
   const owned = new Set<OutfitId>(['wanderer', ...(save.outfits ?? []).filter(id => id in OUTFITS)])
   hero.wear(OUTFITS[save.outfit && owned.has(save.outfit) ? save.outfit : 'wanderer']); hud.owned = owned
@@ -75,7 +76,7 @@ async function start() {
     const o = OUTFITS[id]; hero.wear(o); save.outfit = id; writeSave()
     const p = hero.root.position; skillFx.motes(p.clone().setY(.8), 40, o.accent, 3, .5, 1, 1.5); skillFx.pulse(p, 2, o.accent); skillFx.flash(p, o.accent, 9)
   }
-  hud.onPickOutfit = o => { wear(o.id); sfx.play('guard') }
+  hud.onPickOutfit = o => { wear(o.id as OutfitId); sfx.play('guard') }
   /** ได้ชุดใหม่: เก็บลงเซฟ สวมให้ทันที และขึ้นการ์ดชื่อชุด */
   const giveOutfit = (id: OutfitId) => { if (owned.has(id)) return; owned.add(id); save.outfits = [...owned]; wear(id); hud.loot(OUTFITS[id]); sfx.play('victory') }
   /** จุดที่มีชุดให้เก็บในแต่ละฉาก */
@@ -92,6 +93,7 @@ async function start() {
 
   // กล้องตามหลังแบบเกมแพลตฟอร์ม 3D: หมุนรอบตัวละคร ระยะซูมได้ ค่อย ๆ ไล่ตาม
   const cam = { yaw: .42, pitch: .38, dist: 8.5, zoom: 0, steep: 0, target: START.clone().setY(1.1), shake: 0 }
+  let low = 0
   const snapCam = () => { const cp = Math.cos(cam.pitch); camera.position.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp).multiplyScalar(cam.dist).add(cam.target); camera.lookAt(cam.target) }
   snapCam()
   const title = document.getElementById('title')!
@@ -100,17 +102,20 @@ async function start() {
   // ฟันโดน: หยุดจังหวะสั้น ๆ กับกล้องสะเทือนนิด ให้รู้ว่าโดนจริง
   // สกิลโดน: หยุดนานกว่า แล้วสโลว์ต่ออีกครู่
   let hitstop = 0, slowmo = 0
-  const onHit = boss.onHit = () => {
+  const onHit = (light = false) => {
+    if (light || hero.weapon.ward) { hitstop = Math.max(hitstop, light ? .03 : .045); cam.shake = Math.max(cam.shake, .2); return }
     const heavy = hero.state === 'bash' || hero.state === 'slam' || (hero.state === 'attack' && hero.swingDamage >= 80)
     hitstop = heavy ? .11 : .07; if (heavy) slowmo = .2; cam.shake = Math.max(cam.shake, heavy ? .4 : .18)
   }
+  boss.onHit = () => onHit()
   hero.onQuake = v => { cam.shake = Math.max(cam.shake, v) }
   hero.targets = () => zone === 'arena' ? boss.targets() : story?.on ? story.targets() : []
   // R กระโดดฟาดพื้น: สั่นกล้องแรง ในลานบอสส่งดาเมจให้บอสและร่างแยก
-  hero.onSlam = at => { cam.shake = Math.max(cam.shake, .75); hitstop = .06; if (zone === 'arena') boss.playerSlam(at); else if (story?.on) story.slam(at) }
+  hero.onSlam = at => { cam.shake = Math.max(cam.shake, .75); hitstop = .06; if (zone === 'arena') boss.playerSlam(at); }
   boss.onDefeat = () => { save.slimeDead = true; writeSave(); locked = false; hud.banner('ปราบราชาสไลม์ได้แล้ว', 'win'); setTimeout(() => sfx.play('victory'), 600) }
 
   let story: Story | undefined
+  divine.sfx = (n, pos, vol, pitch) => sfx.play(n, { pos, vol, pitch }); divine.shake = v => { cam.shake = Math.max(cam.shake, v) }; divine.smite = (at, r, dmg, force, key) => story?.on ? story.smite(at, r, dmg, force, key) : 0
   const inCity = (z: Zone) => z === 'kingdom' || z === 'siege' || z === 'ruins'
   const colOf = () => zone === 'arena' ? arena.col : zone === 'camp' ? world.col : kingdom.col
   const setZone = (z: Zone) => {
@@ -125,13 +130,16 @@ async function start() {
   setZone(lab ? 'camp' : 'ruins')
   // บทเปิดเรื่อง: สร้างอาณาจักรและตัวละครเฉพาะตอนที่ยังเล่นไม่จบ · ในเรื่องใส่ชุดตั้งต้นกับดาบโล่ จบแล้วคืนของเดิม
   if (chapter !== 'done') {
-    hero.wear(OUTFITS.wanderer); hero.setWeapon(WEAPONS.swordShield); title.classList.add('gone')
+    title.classList.add('gone')
     const shake = (v: number) => { cam.shake = Math.max(cam.shake, v) }
     story = new Story({
-      scene, hero, hud, sfx, kingdom, setZone, omen: () => applyMood('siege'), shake, stage: { sfx: (n, pos, vol, pitch) => sfx.play(n, { pos, vol, pitch }), shake, hit: () => onHit(), col: kingdom.col },
+      scene, hero, hud, sfx, kingdom, setZone, omen: () => applyMood('siege'), shake, stage: { sfx: (n, pos, vol, pitch) => sfx.play(n, { pos, vol, pitch }), shake, hit: onHit, col: kingdom.col },
+      // ก่อนตาย = องครักษ์ผู้มีดาบเทพ · ฟื้นจากเถ้า = เหลือแค่ชุดพเนจรกับดาบโล่
+      power: v => { hero.wear(v ? ROYAL : OUTFITS.wanderer); hero.setWeapon(v ? DAWNBLADE : WEAPONS.swordShield); divine.clear() },
       aimCam: yaw => { cam.yaw = yaw ?? hero.facing + Math.PI; cam.pitch = .34; cam.target.copy(hero.root.position).setY(1.1); cam.dist = 8.5; snapCam(); if (inCity(zone)) kingdom.clearCam(camera.position, cam.target); camera.lookAt(cam.target); look.manual = -1e9 },
       save: c => { save.story = c; writeSave() },
-      ending: () => { hero.wear(OUTFITS[save.outfit && owned.has(save.outfit) ? save.outfit : 'wanderer']); hero.setWeapon(WEAPONS[save.weapon ?? 'swordShield']); hud.bossName(BOSS_NAME); title.classList.remove('gone'); started = false },
+      // จบบทเปิดเรื่องด้วยชุดขาดกับดาบไหม้เสมอ อยากเปลี่ยนค่อยไปเปลี่ยนที่กองไฟ
+      ending: () => { save.outfit = 'wanderer'; save.weapon = 'swordShield'; writeSave(); hero.wear(OUTFITS.wanderer); hero.setWeapon(WEAPONS.swordShield); hud.bossName(BOSS_NAME); title.classList.remove('gone'); started = false },
     })
   }
   /** ย้ายที่แบบจอมืด */
@@ -146,10 +154,10 @@ async function start() {
   addEventListener('resize', resize); resize()
   // เตรียม shader ของทั้งสองฉากไว้ก่อน จะได้ไม่กระตุกตอนเข้าห้องบอส
   for (const z of [...(story ? ['kingdom', 'siege'] : []), ...(lab ? ['arena', 'camp'] : ['ruins'])] as Zone[]) {
-    setZone(z); story?.warm(true); if (z === 'arena') boss.warm(); hero.warm(true)
+    setZone(z); story?.warm(true); if (z === 'arena') boss.warm(); hero.warm(true); divine.warm(!!story)
     renderer.setRenderTarget(composer.renderTarget1); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); composer.render()
   }
-  hero.warm(false); boss.reset(); story?.begin(chapter)
+  hero.warm(false); divine.clear(); boss.reset(); story?.begin(chapter)
   bar.classList.add('done')
 
   const frame = (dt: number) => {
@@ -226,11 +234,13 @@ async function start() {
     // ---------- กล้อง ----------
     // ระหว่างสู้: มองกึ่งกลางระหว่างเรากับบอส และถอยกล้องตามระยะห่าง ให้เห็นทั้งคู่กับวงเตือนบนพื้น
     const sep = fight ? Math.hypot(p.x - prey!.pos.x, p.z - prey!.pos.z) : 0, eye = fight ? prey!.focus.clone() : p
-    const focus = new THREE.Vector3(p.x, p.y * .6 + 1.1, p.z); if (fight) focus.lerp(eye.clone().setY(Math.min(eye.y, 3)), Math.min(.35, 4 / Math.max(sep, 1) * .35))
+    const focus = new THREE.Vector3(p.x, p.y * .6 + 1.1 + low * 1.8, p.z); if (fight) focus.lerp(eye.clone().setY(Math.min(eye.y, 3)), Math.min(.35, 4 / Math.max(sep, 1) * .35))
     cam.target.lerp(focus, 1 - Math.pow(.002, dt))
-    cam.dist += ((fight ? (told ? 8.6 : 10.5) + Math.min(sep * .25, 5) : 8.5) + cam.zoom - cam.dist) * Math.min(1, 2 * dt)
+    cam.dist += ((fight ? (told ? 8.6 : 10.5) + Math.min(sep * .25, 5) : told && story!.crowd ? 11.5 : 8.5) + cam.zoom + (hero.judging ? 7 : 0) - cam.dist) * Math.min(1, (hero.judging ? 3.5 : 2) * dt)
+    // เรียกดาบยักษ์: ก้มกล้องลงให้เห็นดาบทั้งเล่ม แล้วค่อยกลับมุมเดิม
+    low += ((hero.judging ? 1 : 0) - low) * Math.min(1, (hero.judging ? 6 : 1.6) * dt)
     let aimAt = cam.target, steep = 0
-    const cp = Math.cos(cam.pitch), want = new THREE.Vector3(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp).multiplyScalar(cam.dist).add(cam.target)
+    const pitch = cam.pitch + (Math.min(cam.pitch, .22) - cam.pitch) * low, cp = Math.cos(pitch), want = new THREE.Vector3(Math.sin(cam.yaw) * cp, Math.sin(pitch), Math.cos(cam.yaw) * cp).multiplyScalar(cam.dist).add(cam.target)
     // ในลานบอส กล้องอยู่ในแนวต้นไม้เสมอ: ถ้าถอยออกไม่ได้ก็ยกขึ้นเป็นมุมสูงแทน
     if (zone === 'arena') {
       const arm = want.clone().sub(cam.target), R = 17.8, rAt = (k: number) => Math.hypot(cam.target.x + arm.x * k, cam.target.z + arm.z * k)
@@ -241,19 +251,19 @@ async function start() {
         want.set(cam.target.x + arm.x * lo, cam.target.y + Math.sqrt(Math.max(L * L - hl * hl, 0)), cam.target.z + arm.z * lo)
       }
     }
-    if (inCity(zone)) kingdom.clearCam(want, cam.target)
+    if (inCity(zone)) kingdom.clearCam(want, cam.target, 1 - low)
     want.y = Math.max(want.y, .6); camera.position.lerp(want, 1 - Math.pow(.0005, dt))
     // มุมสูงชิดขอบลาน: เลื่อนจุดมองไปทางบอสให้ยังเห็นบอสในจอ
     cam.steep += (steep - cam.steep) * Math.min(1, 3 * dt); if (fight && cam.steep > .01) aimAt = cam.target.clone().lerp(eye.clone().setY(0), Math.min(.42, cam.steep * .6))
     cam.shake = Math.max(0, cam.shake - dt * 1.8)
     // คัตซีน: กล้องของตัวกำกับแทนกล้องผู้เล่น
     const sh = told ? story!.shot : undefined; if (sh) { const k = Math.min(1, sh.t / sh.dur), s = k * k * (3 - 2 * k); camera.position.lerpVectors(sh.p0, sh.p1, s); aimAt = sh.l0.clone().lerp(sh.l1, s); if (camera.fov !== sh.fov) { camera.fov = sh.fov; camera.updateProjectionMatrix() } }
-    const fov = sh ? sh.fov : 50 + hero.fov; if (Math.abs(camera.fov - fov) > .01) { camera.fov += (fov - camera.fov) * Math.min(1, 22 * dt); camera.updateProjectionMatrix() }
+    const fov = sh ? sh.fov : 50 + hero.fov + low * 16; if (Math.abs(camera.fov - fov) > .01) { camera.fov += (fov - camera.fov) * Math.min(1, 22 * dt); camera.updateProjectionMatrix() }
     const sk = cam.shake * cam.shake * .5; camera.position.add(new THREE.Vector3((Math.random() - .5) * sk, (Math.random() - .5) * sk, (Math.random() - .5) * sk)); camera.lookAt(aimAt)
     ;(zone === 'arena' ? arena : zone === 'camp' ? world : kingdom).occlude(camera.position, sh ? [aimAt] : fight ? [p, prey!.pos] : [p], dt)
     hud.reticle(locked && prey ? prey.focus.clone().project(camera) : null)
     const sd = MOODS[zone].sunDir, sc = sh ? aimAt : p; star.position.set(sc.x + sd[0], sd[1], sc.z + sd[2]); star.target.position.set(sc.x, 0, sc.z); star.target.updateMatrixWorld()
-    impact.update(wdt, renderer.domElement.height); skillFx.update(wdt, renderer.domElement.height)
+    impact.update(wdt, renderer.domElement.height); skillFx.update(wdt, renderer.domElement.height); divine.update(wdt)
     const fl = skillFx.flat; if (fl.t > 0) press.stamp(fl.at.x, fl.at.z, fl.r, Math.min(1, fl.t * 2))
     // หญ้าล้มตามที่เหยียบ
     if (p.y < .5) press.stamp(p.x, p.z, .62, hero.state === 'roll' ? 1 : .8)
@@ -276,6 +286,6 @@ async function start() {
     before = 0
     if (avg > 1 / 45 && level < LEVELS.length - 1) { before = avg; setLevel(level + 1) }
   })
-  if (import.meta.env.DEV) Object.assign(window, { __game: { get story() { return story }, kingdom, hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, skillFx, giveOutfit, wear, OUTFITS, composer, get zone() { return zone }, get level() { return level }, setLevel } })
+  if (import.meta.env.DEV) Object.assign(window, { __game: { get story() { return story }, kingdom, hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, skillFx, giveOutfit, wear, OUTFITS, composer, divine, get zone() { return zone }, get level() { return level }, setLevel } })
 }
 start().catch(e => { bar.textContent = String(e); console.error(e) })

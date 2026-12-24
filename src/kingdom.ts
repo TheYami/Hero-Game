@@ -163,9 +163,9 @@ export function buildKingdom() {
 
   rimAll(root, 0xd8e8ff, 3, .22)
   /** กันกล้องทะลุกำแพงปราสาทกับบ้าน: ถอยไม่ได้ก็ยกขึ้นแทน */
-  const clearCam = (cam: THREE.Vector3, at: THREE.Vector3) => {
+  const clearCam = (cam: THREE.Vector3, at: THREE.Vector3, lift = 1) => {
     const lim = CASTLE_Z + 1.4, L = cam.distanceTo(at)
-    if (cam.z < lim) { const k = THREE.MathUtils.clamp((lim - at.z) / (cam.z - at.z), 0, 1); cam.x = at.x + (cam.x - at.x) * k; cam.z = Math.max(lim, at.z + (cam.z - at.z) * k); const h = Math.hypot(cam.x - at.x, cam.z - at.z); cam.y = Math.max(cam.y, at.y + Math.min(Math.sqrt(Math.max(0, L * L - h * h)), h * .45 + 1.3)) }
+    if (cam.z < lim) { const k = THREE.MathUtils.clamp((lim - at.z) / (cam.z - at.z), 0, 1); cam.x = at.x + (cam.x - at.x) * k; cam.z = Math.max(lim, at.z + (cam.z - at.z) * k); cam.y = at.y + (cam.y - at.y) * (k + (1 - k) * lift); const h = Math.hypot(cam.x - at.x, cam.z - at.z); cam.y = Math.max(cam.y, at.y + Math.min(Math.sqrt(Math.max(0, L * L - h * h)), h * .45 + 1.3) * lift) }
     // บ้านบังตัวเรา: เงยกล้องขึ้นข้ามหลังคาทีละนิดจนเห็นตัว
     const dx = cam.x - at.x, dy = cam.y - at.y, dz = cam.z - at.z, h = Math.hypot(dx, dz) || .01, R = Math.hypot(h, dy), p0 = Math.atan2(dy, h), near = HOUSES.filter(q => Math.hypot(q[0] - at.x, q[1] - at.z) < R + 3.4)
     if (!near.length) return

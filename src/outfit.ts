@@ -16,11 +16,15 @@ export interface Dress {
   /** รอยแตกเรืองแสงบนเกราะ ตาเรืองแสง */
   cracks?: number; eyes?: number
   cape: { out: number; lining: number; len: number; tatter: number; edge?: number }
-  helm?: 'horns' | 'wings' | 'crown'
+  helm?: 'horns' | 'wings' | 'crown' | 'rags'
+  /** เขม่าและรอยไหม้บนชุด 0..1 */
+  burn?: number
 }
-export interface Outfit extends Dress { id: OutfitId; name: string }
+export interface Outfit extends Dress { id: OutfitId | 'royal'; name: string }
+/** ชุดองครักษ์หลวงในบทเปิดเรื่อง (ถูกเผาไปพร้อมปราสาท ไม่อยู่ในหน้าเลือกชุด) */
+export const ROYAL: Outfit = { id: 'royal', name: 'องครักษ์หลวง', steel: [0xa9adc4, 0xffffff], plate: [0xa8701c, 0xffdc80], cloth: [0x12286e, 0x4a7cf0], trim: [0xc07a1c, 0xffe69a], leather: [0x2a2440, 0x5a4a78], metal: .15, rough: .34, accent: 0xffc65a, eyes: 0xffd890, cape: { out: 0x1f46b8, lining: 0xe8b04a, len: 1.02, tatter: .02, edge: 0x8a5a14 }, helm: 'wings' }
 export const OUTFITS: Record<OutfitId, Outfit> = {
-  wanderer: { id: 'wanderer', name: 'อัศวินพเนจร', steel: [0x66707f, 0xe2eaf2], plate: [0x474f5c, 0x929dab], cloth: [0x6a0f1e, 0xe2404a], trim: [0xb87420, 0xffe08a], leather: [0x5a2a1c, 0xb06e4c], metal: .4, rough: .36, accent: 0x7ec4ff, cape: { out: 0xb01c2c, lining: 0x5c0f22, len: .8, tatter: .12 } },
+  wanderer: { id: 'wanderer', name: 'อัศวินจากเถ้า', steel: [0x2b2827, 0xa39a94], plate: [0x1c1918, 0x665c56], cloth: [0x1c0a0a, 0x7a2a26], trim: [0x3a2a1a, 0x9a7a4e], leather: [0x1c110d, 0x6a4634], metal: .35, rough: .55, accent: 0xffa860, burn: 1, cape: { out: 0x5a1c1c, lining: 0x2a0f10, len: .66, tatter: .95, edge: 0x6a2408 }, helm: 'rags' },
   shadow: { id: 'shadow', name: 'อัศวินเงา', steel: [0x2a2d3f, 0x8a93b8], plate: [0x1b1d2c, 0x59628a], cloth: [0x120c20, 0x43305f], trim: [0x3a3448, 0x8d86a6], leather: [0x17121a, 0x4a3f4c], metal: .45, rough: .45, accent: 0xa46bff, eyes: 0xb98aff, cape: { out: 0x3d2a6e, lining: 0x7a4fd0, len: 1, tatter: .55, edge: 0x5a2fb0 }, helm: 'crown' },
   holy: { id: 'holy', name: 'อัศวินศักดิ์สิทธิ์', steel: [0x8d9ab8, 0xffffff], plate: [0xb8821f, 0xffe79a], cloth: [0x173a8c, 0x5b9bff], trim: [0xc98a1c, 0xffeaa0], leather: [0x5b6aa0, 0xcfdcff], metal: .35, rough: .25, accent: 0xffe08a, eyes: 0x9fe0ff, cape: { out: 0x2f6be0, lining: 0xf4e6b0, len: .95, tatter: 0, edge: 0xffd76a }, helm: 'wings' },
   ember: { id: 'ember', name: 'อัศวินถ่านไฟ', steel: [0x241b17, 0x7a6257], plate: [0x17100e, 0x513f37], cloth: [0x3c0a04, 0xc4360f], trim: [0xa8590f, 0xffc45a], leather: [0x24120c, 0x6b3a22], metal: .45, rough: .4, accent: 0xff7a26, cracks: 0xff5a14, eyes: 0xffa03a, cape: { out: 0x5e1208, lining: 0xd8480f, len: 1.05, tatter: .4, edge: 0xff6a1a }, helm: 'horns' },
@@ -44,7 +48,7 @@ function paint(src: CanvasImageSource, o: Dress) {
 
 /** วัสดุฮีโร่: เกราะเงา ขอบแสง รอยแตกเรืองแสง และแสงใบดาบ */
 export class HeroSkin {
-  u = { uTime: { value: 0 }, uRim: { value: new THREE.Color(0xa8c8ff) }, uCrack: { value: new THREE.Color(0) }, uFlash: { value: new THREE.Color(0) } }
+  u = { uTime: { value: 0 }, uRim: { value: new THREE.Color(0xa8c8ff) }, uCrack: { value: new THREE.Color(0) }, uFlash: { value: new THREE.Color(0) }, uBurn: { value: 0 } }
   glow = { value: new THREE.Color(0) }
   body: THREE.MeshStandardMaterial; blade: THREE.MeshStandardMaterial
   private src: CanvasImageSource; private cache = new Map<string, ReturnType<typeof paint>>()
@@ -56,11 +60,16 @@ export class HeroSkin {
         Object.assign(s.uniforms, this.u, { uGlow: this.glow })
         s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = position;')
         s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec3 vO; uniform vec3 uRim, uCrack, uFlash, uGlow; uniform float uTime;
+          varying vec3 vO; uniform vec3 uRim, uCrack, uFlash, uGlow; uniform float uTime, uBurn; float gSoot, gEmber;
           vec3 h3(vec3 p){ return fract(sin(vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6)))) * 43758.5453); }
-          float crack(vec3 p){ vec3 i = floor(p), f = fract(p); float a = 9., b = 9.; for (int x=-1;x<=1;x++) for (int y=-1;y<=1;y++) for (int z=-1;z<=1;z++) { vec3 g = vec3(x,y,z); float d = length(g + h3(i + g) - f); if (d < a) { b = a; a = d; } else b = min(b, d); } return b - a; }`)
+          float crack(vec3 p){ vec3 i = floor(p), f = fract(p); float a = 9., b = 9.; for (int x=-1;x<=1;x++) for (int y=-1;y<=1;y++) for (int z=-1;z<=1;z++) { vec3 g = vec3(x,y,z); float d = length(g + h3(i + g) - f); if (d < a) { b = a; a = d; } else b = min(b, d); } return b - a; }
+          float h1(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }
+          float sn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(h1(i), h1(i+vec3(1,0,0)), f.x), mix(h1(i+vec3(0,1,0)), h1(i+vec3(1,1,0)), f.x), f.y), mix(mix(h1(i+vec3(0,0,1)), h1(i+vec3(1,0,1)), f.x), mix(h1(i+vec3(0,1,1)), h1(i+vec3(1,1,1)), f.x), f.y), f.z); }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+          gSoot = 0.; gEmber = 0.;
+          if (uBurn > .01) { float n = sn(vO * 3.4) * .6 + sn(vO * 9.) * .28 + sn(vO * 24.) * .12; gSoot = smoothstep(.46, .6, n) * uBurn; gEmber = smoothstep(.035, 0., abs(n - .5)) * smoothstep(.55, .75, sn(vO * 2.1 + 7.)) * uBurn; diffuseColor.rgb *= mix(1., .16, gSoot) * (.82 + .3 * sn(vO * 40.)); }`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          totalEmissiveRadiance += uRim * .5 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.8) + uFlash;
+          totalEmissiveRadiance += uRim * .5 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.8) * (1. - gSoot * .7) + uFlash + vec3(1., .26, .05) * gEmber * step(.04, metalnessFactor) * (.55 + .35 * sin(uTime * 1.8 + vO.x * 6. + vO.y * 4.));
           ${blade ? 'totalEmissiveRadiance += uGlow * smoothstep(.15, .5, vO.y);' : `if (uCrack.r + uCrack.g + uCrack.b > .01) { float ck = crack(vO * 4.2); totalEmissiveRadiance += uCrack * (smoothstep(.07, .0, ck) * 1.6 + smoothstep(.22, .0, ck) * .25) * smoothstep(.2, .6, metalnessFactor) * (.75 + .35 * sin(uTime * 2.2 + vO.y * 5.)); }`}`)
       }
       m.customProgramCacheKey = () => 'hero' + blade; return m
@@ -71,7 +80,7 @@ export class HeroSkin {
     if (!this.cache.has(o.id)) this.cache.set(o.id, paint(this.src, o))
     const t = this.cache.get(o.id)!; this.body.map = t.map; this.body.roughnessMap = this.body.metalnessMap = t.orm; this.body.needsUpdate = true
     this.blade.map = t.map; this.blade.roughnessMap = this.blade.metalnessMap = t.orm; this.blade.needsUpdate = true
-    this.u.uCrack.value.set(o.cracks ?? 0); this.u.uRim.value.set(0xa8c8ff).lerp(new THREE.Color(o.accent), .5)
+    this.u.uCrack.value.set(o.cracks ?? 0); this.u.uBurn.value = o.burn ?? 0; this.u.uRim.value.set(0xa8c8ff).lerp(new THREE.Color(o.accent), .5)
   }
 }
 
@@ -81,7 +90,13 @@ const tube = (pts: number[][], r0: number, r1: number, mat: THREE.Material) => {
   for (let i = 0; i < p.count; i++) { const k = Math.floor(i / 11) / 20, o = c.getPointAt(k), r = r0 + (r1 - r0) * k; q.fromBufferAttribute(p, i).sub(o).multiplyScalar(r).add(o); p.setXYZ(i, q.x, q.y, q.z) }
   g.computeVertexNormals(); return new THREE.Mesh(g, mat)
 }
-/** ของประดับของชุด: head วางบนหมวก (พิกัดหมวก) shoulder วางที่กระดูกต้นแขน */
+/** ริ้วผ้าขาด ปลายแหว่งไหม้เกรียม ห้อยจาก y = 0 ลงมา */
+function rag(w: number, len: number, seed: number, mat: THREE.Material) {
+  const R = 8, C = 5, pos: number[] = [], col: number[] = [], idx: number[] = [], h = (x: number) => { const v = Math.sin(x * 91.7 + seed * 37.3) * 4375.5; return v - Math.floor(v) }
+  for (let r = 0; r <= R; r++) for (let c = 0; c <= C; c++) { const v = r / R, u = c / C - .5, L = len * (.62 + h(c + 3) * .38), k = Math.max(.12, 1 - v * v * (1.05 - h(c + 11) * .4)), g = v < .75 ? 1 : 1 - (v - .75) * 3.4; pos.push(u * w * (1 + v * .18), -L * v, Math.sin(u * 7 + seed) * .025 * v + v * v * .05); col.push(k * (.5 + g * .5), k * (.5 + g * .5), k * (.5 + g * .5)); if (r < R && c < C) { const i = r * (C + 1) + c; idx.push(i, i + C + 1, i + 1, i + 1, i + C + 1, i + C + 2) } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); return new THREE.Mesh(g, mat)
+}
+/** ของประดับของชุด: head วางบนหมวก (พิกัดหมวก) shoulder วางที่กระดูกต้นแขน hips ห้อยจากเอว */
 export function ornaments(o: Dress) {
   const head = new THREE.Group(), trim = new THREE.MeshStandardMaterial({ color: o.trim[1], metalness: 1, roughness: .28, envMapIntensity: 1.6 }), steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(o.steel[0]).lerp(new THREE.Color(o.steel[1]), .55), metalness: o.metal, roughness: o.rough, envMapIntensity: 1.5, side: THREE.DoubleSide }), glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(o.accent).multiplyScalar(1.6) })
   if (o.eyes) for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.05, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(o.eyes).multiplyScalar(2) })); e.scale.set(1.25, .8, .5); e.position.set(s * .17, .4, .53); head.add(e) }
@@ -116,7 +131,16 @@ export function ornaments(o: Dress) {
     if (o.helm === 'horns') for (const a of [.6, 2.2, 3.8]) { const c = new THREE.Mesh(new THREE.ConeGeometry(.035, .15, 6), trim); c.position.set(Math.cos(a) * .17, .0, Math.sin(a) * .17); c.rotation.set(Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2); s.add(c) }
     return s
   }
-  const all = { head, r: shoulder(), l: shoulder() }; for (const g of Object.values(all)) g.traverse(m => { m.castShadow = true }); return all
+  const hips = new THREE.Group(); let r = shoulder(), l = shoulder()
+  if (o.helm === 'rags') { // เกราะไหล่เหลือข้างเดียว อีกข้างเป็นผ้าพันขาด ชายเสื้อเป็นริ้ว
+    const cloth = new THREE.MeshStandardMaterial({ color: o.cape.out, vertexColors: true, side: THREE.DoubleSide, roughness: .95 }), wrap = new THREE.MeshStandardMaterial({ color: 0x8a7462, vertexColors: true, side: THREE.DoubleSide, roughness: .95 })
+    r = new THREE.Group(); const p = new THREE.Mesh(new THREE.SphereGeometry(.19, 20, 10, 0, T2 * .72, 0, 1.4), steel); p.rotation.set(Math.PI, .6, .18); p.scale.y = .75; r.add(p)
+    l = new THREE.Group(); for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.TorusGeometry(.15 - i * .008, .028, 6, 20), i % 2 ? cloth.clone() : new THREE.MeshStandardMaterial({ color: 0x6e5a4a, roughness: .95 })); if (i % 2) (b.material as THREE.MeshStandardMaterial).vertexColors = false; b.rotation.set(Math.PI / 2 + (i - 1) * .22, 0, 0); b.position.y = .03 + i * .055; l.add(b) }
+    const tail = rag(.1, .3, 4, wrap); tail.rotation.set(Math.PI, 0, .3); tail.position.set(.12, .1, -.08); l.add(tail)
+    for (let i = 0; i < 9; i++) { const a = i / 9 * T2 + .35, m = rag(.2 + (i % 3) * .03, .3 + (i * 7 % 5) * .055, i, i % 4 === 3 ? wrap : cloth); m.position.set(Math.sin(a) * .34, .04, Math.cos(a) * .27); m.rotation.set(-.16, a, 0, 'YXZ'); hips.add(m) }
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(.32, .035, 6, 28), new THREE.MeshStandardMaterial({ color: o.leather[1], roughness: .9 })); belt.scale.z = 1; belt.rotation.x = Math.PI / 2; belt.scale.set(1.06, .84, 1); belt.position.y = .05; hips.add(belt)
+  }
+  const all = { head, r, l, hips }; for (const g of Object.values(all)) g.traverse(m => { m.castShadow = true }); return all
 }
 const T2 = Math.PI * 2
 

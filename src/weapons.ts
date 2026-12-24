@@ -1,18 +1,21 @@
 // อาวุธและสกิล: สกิล Q E R ผูกกับอาวุธที่สวมอยู่ เปลี่ยนอาวุธ = เปลี่ยนท่าฟันและชุดสกิล
 export type SkillKey = 'q' | 'e' | 'r'
-export type SkillIcon = 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword'
+export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword'
 export interface Skill { name: string; cd: number; text: string; icon: SkillIcon }
 /** ท่าฟัน: ช่วงดาบโดน (hits เป็นสัดส่วนของคลิป วัดจากความเร็วปลายดาบจริง) จบท่าที่ end */
-export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number }
+export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number; /** ความเร็วเฉพาะท่า */ rate?: number; /** คลื่นดาบ: มุมเอียง หรือ 'ground' = คลื่นไถพื้น */ wave?: number | 'ground' }
+export type WeaponId = 'swordShield' | 'greatsword'
 export interface Weapon {
-  id: 'swordShield' | 'greatsword'; name: string; text: string; icon: SkillIcon
+  id: WeaponId | 'dawnblade'; name: string; text: string; icon: SkillIcon
   /** ชิ้นส่วนในโมเดลอัศวินที่โชว์ (ที่เหลือซ่อน) */
   show: string[]
   combo: Swing[]; speed: number; reach: number; stAttack: number; idle: string
   skills: Record<SkillKey, Skill>
+  /** พลังองครักษ์: สัดส่วนดาเมจที่โดนจริง (ตีเบา ๆ ไม่ชะงัก) เลือดที่ได้คืนต่อหนึ่งตัวที่ล้ม และตัวคูณความเร็ววิ่ง */
+  ward?: number; leech?: number; run?: number
 }
 /** ชิ้นส่วนอาวุธทั้งหมดในโมเดล */
-export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield']
+export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade']
 
 /** ค่าตัวเลขของสกิลดาบโล่ */
 export const SWORD_SHIELD = {
@@ -28,10 +31,32 @@ export const GREATSWORD = {
   thrustDmg: 80, thrustSpeed: 22, thrustTime: .32, thrustWind: .15, thrustRange: 8,
 }
 
-export const WEAPONS: Record<Weapon['id'], Weapon> = {
+/** ค่าตัวเลขของดาบรุ่งอรุณ */
+export const DAWN = {
+  waveDmg: 100, waveSpeed: 27, waveRange: 13,
+  darts: 14, dartDmg: 190, dartR: 2, dartRange: 17, dartSpeed: 34,
+  dashDmg: 160, dashSpeed: 44, dashTime: .27, dashWind: .07, dashRange: 11, riftDmg: 240, riftR: 2.5,
+  judgeDmg: 1100, judgeR: 8.5, judgeRange: 11, judgeWind: .16, judgeTime: 1.35, judgeHeight: 7,
+}
+/** อาวุธเทพในบทเปิดเรื่อง (ไม่อยู่ในหน้าต่างอุปกรณ์ หายไปพร้อมอัศวินคนเดิม) */
+export const DAWNBLADE: Weapon = {
+  id: 'dawnblade', name: 'ดาบรุ่งอรุณ', text: 'ดาบแสงขององครักษ์ ทุกดาบปล่อยคลื่นแสง', icon: 'judge', show: ['Dawnblade'], speed: 1, reach: 3.2, stAttack: 4, idle: '2H_Melee_Idle', ward: .35, leech: 1.5, run: 1.25,
+  combo: [
+    { clip: 'X_Cut1', hits: [[.2, .52]], end: .74, pitch: .95, dmg: 130, arc: 2, wave: .16 },
+    { clip: 'X_Cut2', hits: [[.18, .5]], end: .74, pitch: 1.1, dmg: 130, arc: 2, wave: -.16 },
+    { clip: 'X_Heavy', hits: [[.4, .56]], end: .78, pitch: .7, dmg: 220, arc: 2.2, rate: 1.75, wave: 'ground' },
+  ],
+  skills: {
+    q: { name: 'พันดาบแสง', cd: 5, icon: 'volley', text: `เรียกดาบแสง ${DAWN.darts} เล่ม พุ่งหาศัตรูคนละตัว เล่มละ ${DAWN.dartDmg}` },
+    e: { name: 'ฉีกรุ่งอรุณ', cd: 3, icon: 'rift', text: `พุ่งทะลุทุกตัว ดาเมจ ${DAWN.dashDmg} ทิ้งรอยแสงที่ระเบิดตามหลังอีก ${DAWN.riftDmg}` },
+    r: { name: 'ดาบพิพากษา', cd: 11, icon: 'judge', text: `กระโดดขึ้นฟ้า เรียกดาบยักษ์ปักลงพื้น ดาเมจ ${DAWN.judgeDmg} รัศมี ${DAWN.judgeR}` },
+  },
+}
+
+export const WEAPONS: Record<WeaponId, Weapon> = {
   swordShield: {
-    id: 'swordShield', name: 'ดาบและโล่', text: 'ดาบมือเดียวคู่โล่กลม เร็ว ฟันต่อได้สามจังหวะ', icon: 'swordShield',
-    show: ['1H_Sword', 'Round_Shield'], speed: 1.5, reach: 2.1, stAttack: 16, idle: 'Idle',
+    id: 'swordShield', name: 'ดาบไหม้และโล่', text: 'ซากดาบรุ่งอรุณคู่โล่กลม เร็ว ฟันต่อได้สามจังหวะ', icon: 'swordShield',
+    show: ['Burntblade', 'Round_Shield'], speed: 1.5, reach: 2.1, stAttack: 16, idle: 'Idle',
     combo: [
       { clip: '1H_Melee_Attack_Slice_Diagonal', hits: [[.3, .5]], end: .62, pitch: 1, dmg: 30 },
       { clip: '1H_Melee_Attack_Slice_Horizontal', hits: [[.15, .36]], end: .52, pitch: 1.15, dmg: 30 },
@@ -60,6 +85,9 @@ export const WEAPONS: Record<Weapon['id'], Weapon> = {
 
 /** ไอคอนสกิลและอาวุธแบบ SVG */
 export const SKILL_SVG: Record<SkillIcon, string> = {
+  volley: '<svg viewBox="0 0 32 32"><path d="M16 1l2.4 5v11h-4.8V6zM6 7l2 4v9H4v-9zM26 7l2 4v9h-4v-9z" fill="currentColor"/><path d="M11.5 18h9M2.500 21h7M22.500 21h7M16 18v5M6 21v4M26 21v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 29h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".6"/></svg>',
+  rift: '<svg viewBox="0 0 32 32"><path d="M3 29C10 20 20 10 30 3 24 13 14 23 3 29z" fill="currentColor"/><path d="M4 16l6-3M8 9l5-2M17 28l3-5M24 23l2-4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".75"/></svg>',
+  judge: '<svg viewBox="0 0 32 32"><path d="M13 9h6v11l-3 6-3-6z" fill="currentColor"/><path d="M8 9h16M16 9V2" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M3 27q6-4 13 1 7-5 13-1M5 20l2 2M27 20l-2 2" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',
   guard: '<svg viewBox="0 0 32 32"><path d="M16 3 27 7v8c0 7-5 12-11 14C10 27 5 22 5 15V7z" fill="currentColor" opacity=".9"/><path d="M16 7v18" stroke="#000" stroke-opacity=".35" stroke-width="2"/></svg>',
   bash: '<svg viewBox="0 0 32 32"><path d="M19 4 29 8v7c0 6-4 10-10 12-6-2-10-6-10-12V8z" fill="currentColor"/><path d="M2 11h6M1 16h7M2 21h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   slam: '<svg viewBox="0 0 32 32"><path d="M16 2v17" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M11 8h10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 23 13 19h6z" fill="currentColor"/><path d="M4 27q6-4 12 0t12 0M7 22l-3-3M25 22l3-3" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',

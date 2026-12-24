@@ -8,15 +8,19 @@ import { guardDome, impact, skillFx, spiritMat, SwordTrail } from './fx.ts'
 import { Cape, HeroSkin, ornaments, OUTFITS, type Outfit } from './outfit.ts'
 import { collide, type Colliders } from './island.ts'
 import type { SfxName } from './sfx.ts'
-import { GREATSWORD as GS, SWORD_SHIELD as SS, WEAPON_MESHES, WEAPONS, type SkillKey, type Swing, type Weapon } from './weapons.ts'
+import { burntblade, dawnblade, divine } from './divine.ts'
+import { DAWN, GREATSWORD as GS, SWORD_SHIELD as SS, WEAPON_MESHES, WEAPONS, type SkillKey, type Swing, type Weapon } from './weapons.ts'
 
-type State = 'move' | 'roll' | 'attack' | 'sit' | 'stand' | 'hurt' | 'heal' | 'dead' | 'guard' | 'block' | 'bash' | 'leap' | 'slam' | 'scene'
+type State = 'move' | 'roll' | 'attack' | 'sit' | 'stand' | 'hurt' | 'heal' | 'dead' | 'guard' | 'block' | 'bash' | 'leap' | 'slam' | 'cast' | 'scene'
 const WALK = 3.2, RUN = 6.2, GRAV = 30, JUMP = 10.5
 export const RADIUS = .35
 /** ค่าพลังตัวละคร (ดาเมจและสตามินาตอนฟันอยู่ที่อาวุธ ดู weapons.ts) */
 export const STATS = { hp: 100, st: 100, flasks: 3, flaskHeal: 45, stRoll: 22, stJump: 8, stRegen: 48, rollInvuln: .5, slowMul: .45 }
 /** การพุ่งที่ชนแล้วทำดาเมจ (โล่กระแทก / แทงพุ่ง) */
-interface Dash { dmg: number; time: number; stop: boolean; stagger: boolean }
+interface Dash { dmg: number; time: number; stop: boolean; stagger: boolean; speed: number; /** ทิ้งรอยแสงระเบิดตามหลัง */ rift?: boolean }
+/** การกระโดดฟาด: เวลาง้าง เวลารวม ความสูง รัศมีและดาเมจ · judge = เรียกดาบยักษ์ */
+interface Leap { wind: number; time: number; height: number; r: number; dmg: number; judge?: boolean }
+const SLAM: Leap = { wind: SS.slamWind, time: SS.slamTime, height: SS.slamHeight, r: SS.slamR, dmg: SS.slamDmg }, JUDGE: Leap = { wind: DAWN.judgeWind, time: DAWN.judgeTime, height: DAWN.judgeHeight, r: DAWN.judgeR, dmg: 0, judge: true }
 export interface AimTarget { p: THREE.Vector3; r: number }
 const ONCE = ['Lie_StandUp', 'Interact', 'Jump_Start', 'Dodge_Forward', '1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', 'Sit_Floor_Down', 'Sit_Floor_StandUp', 'Hit_A', 'Death_A', 'Use_Item', 'Block', 'Block_Hit', 'Block_Attack', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Spin', '2H_Melee_Attack_Stab', ...MOVE_NAMES]
 
@@ -33,16 +37,14 @@ export class Player {
   /** ยกโล่อยู่: กันได้ 1 ครั้งภายในเวลานี้ */
   guardT = 0
   bashId = 0
-  /** ลงพื้นจากกระโดดฟาด: ตำแหน่งที่ฟาด */
+  /** ลงพื้นจากกระโดดฟาด: ตำแหน่งที่ฟาด (ดาบยักษ์ทำดาเมจเองใน divine.ts) */
   onSlam: (at: THREE.Vector3) => void = () => {}
   /** ซ่อนตัวในคัตซีน */
   hidden = false
-  /** ไฟต์ที่ตายไม่ได้: เลือดหมดแล้วเรียกอันนี้แทน */
-  onFall?: () => void
   /** สั่นกล้อง */
   onQuake: (v: number) => void = () => {}
   /** การพุ่งที่กำลังทำ */
-  dash: Dash = { dmg: 0, time: 0, stop: true, stagger: false }
+  dash: Dash = { dmg: 0, time: 0, stop: true, stagger: false, speed: 0 }; private riftFrom = new THREE.Vector3(); private jump = SLAM
   private bashT = 0; private leapFrom = new THREE.Vector3(); private leapTo = new THREE.Vector3(); private leapT = 0
   /** เรียกเมื่อต้องเล่นเสียง */
   onSfx: (n: SfxName, pitch?: number) => void = () => {}
@@ -73,7 +75,7 @@ export class Player {
     const moves = bakeMoves(m); this.makeGhosts(g.scene)
     let base!: THREE.MeshStandardMaterial; m.traverse(o => { const x = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; if (x?.map) base ??= x })
     this.skin = new HeroSkin(base); m.traverse(o => { const x = o as THREE.Mesh; if (x.isMesh) x.material = WEAPON_MESHES.includes(o.name) ? this.skin.blade : this.skin.body })
-    m.getObjectByName('Knight_Cape')!.visible = false; this.cape = new Cape(m); this.makeFlask(); m.scale.setScalar(.72); this.root.add(m, this.dome.mesh)
+    m.getObjectByName('Knight_Cape')!.visible = false; this.cape = new Cape(m); this.makeFlask(); m.getObjectByName('handslotr')!.add(dawnblade(), burntblade()); m.scale.setScalar(.72); this.root.add(m, this.dome.mesh)
     // เงาวงกลมใต้เท้า ช่วยกะระยะตอนกระโดดแบบเกมแพลตฟอร์ม
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(.42, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false })); this.blob.rotation.x = -Math.PI / 2
     this.mixer = new THREE.AnimationMixer(m)
@@ -86,7 +88,7 @@ export class Player {
   wear(o: Outfit) {
     this.outfit = o; this.skin.wear(o); this.cape.wear(o); this.dome.color.set(o.accent)
     for (const d of this.deco) { d.removeFromParent(); d.traverse(x => { const y = x as THREE.Mesh; if (y.isMesh) { y.geometry.dispose(); (y.material as THREE.Material).dispose() } }) }
-    const d = ornaments(o); this.model.getObjectByName('Knight_Helmet')!.add(d.head); this.model.getObjectByName('upperarmr')!.add(d.r); this.model.getObjectByName('upperarml')!.add(d.l); this.deco = [d.head, d.r, d.l]
+    const d = ornaments(o); this.model.getObjectByName('Knight_Helmet')!.add(d.head); this.model.getObjectByName('upperarmr')!.add(d.r); this.model.getObjectByName('upperarml')!.add(d.l); this.model.getObjectByName('hips')!.add(d.hips); this.deco = [d.head, d.r, d.l, d.hips]
     for (const m of this.ghostMat) m.uniforms.uC.value.set(o.accent)
   }
   private makeFlask() {
@@ -145,6 +147,8 @@ export class Player {
   get charge() { return this.charging ? Math.min(1, this.holdT / GS.heavyMax) : 0 }
   get facing() { return this.face }
   /** ช่วงที่โล่พุ่งกระแทกโดนได้ */
+  /** กำลังลอยเรียกดาบยักษ์ (กล้องถอยให้เห็นทั้งเล่ม) */
+  get judging() { return this.state === 'leap' && !!this.jump.judge }
   get bashing() { return this.dashing && this.bashT >= 0 }
   /** รวมจังหวะง้างก่อนพุ่ง (อมตะ) */
   private get dashing() { return this.state === 'bash' && this.bashT < this.dash.time + .05 }
@@ -183,11 +187,14 @@ export class Player {
       return false
     }
     if (this.state === 'scene') return false
-    this.hp = Math.max(this.onFall ? 1 : 0, this.hp - dmg); this.inv = .6
+    const w = this.weapon.ward; if (w && dmg < 20) { // เกราะองครักษ์: ตีเบา ๆ ไม่สะเทือน
+      this.hp = Math.max(0, this.hp - dmg * w); this.inv = .25; this.onSfx('block', .8); impact.flash(this.root.position.clone().setY(1), 1.6, this.outfit.accent); if (this.hp > 0) return true
+    } else this.hp = Math.max(0, this.hp - dmg * (w ?? 1))
+    this.inv = .6
     const dx = this.root.position.x - from.x, dz = this.root.position.z - from.z, d = Math.hypot(dx, dz) || 1
     this.vel.set(dx / d * knock, 3.5, dz / d * knock); this.grounded = false
     if (this.hp <= 0) { this.state = 'dead'; this.play('Death_A', .1); this.onSfx('hurt'); this.onSfx('die'); return true }
-    this.onSfx('hurt'); if (this.onFall && this.hp <= 1) this.onFall()
+    this.onSfx('hurt')
     this.state = 'hurt'; this.timer = .5; this.combo = 0; this.face = Math.atan2(-dx, -dz); this.play('Hit_A', .05, 1.2, true)
     return true
   }
@@ -195,7 +202,7 @@ export class Player {
   /** โดนลวก: เสียเลือดโดยไม่กระเด็น คืน true ถ้าโดน */
   scald(dmg: number) {
     if (this.state === 'dead' || this.state === 'scene' || this.state === 'leap' || this.dashing || (this.state === 'roll' && this.rollT < STATS.rollInvuln)) return false
-    this.hp = Math.max(this.onFall ? 1 : 0, this.hp - dmg); if (this.hp <= 0) { this.state = 'dead'; this.vel.set(0, 0, 0); this.play('Death_A', .1); this.onSfx('die') }
+    this.hp = Math.max(0, this.hp - dmg); if (this.hp <= 0) { this.state = 'dead'; this.vel.set(0, 0, 0); this.play('Death_A', .1); this.onSfx('die') }
     return true
   }
 
@@ -234,24 +241,25 @@ export class Player {
       const wind = this.bashT < 0; this.bashT += dt
       if (wind && this.bashT < 0) { damp(.0001); if (aim) lockFace() }
       else if (wind) { // จบจังหวะง้าง: ทะยานออก
-        const s = this.dash.stop ? SS.bashSpeed : GS.thrustSpeed; this.vel.set(Math.sin(this.face) * s, 0, Math.cos(this.face) * s); this.fov = this.dash.stop ? 6 : 10
+        const s = this.dash.speed; this.riftFrom.copy(p); this.vel.set(Math.sin(this.face) * s, 0, Math.cos(this.face) * s); this.fov = this.dash.stop ? 6 : 10
         this.onSfx('dash', this.dash.stop ? .9 : 1.2); skillFx.ring(this.front(.2, .8), this.face, this.dash.stop ? 1.8 : 2.4, this.outfit.accent); impact.dust(p, 10, 3, .7)
       }
-      if (this.bashT >= this.dash.time) damp(.0005)
+      if (this.bashT >= this.dash.time) { damp(.0005); if (this.dash.rift) { this.dash.rift = false; divine.rift(this.riftFrom.clone(), p.clone()); this.vel.multiplyScalar(.2) } }
       if (this.timer <= 0 || (this.bashT > this.dash.time + .12 && (peek('roll') || peek('jump')))) this.state = 'move'
     }
     else if (this.state === 'leap') {
       // โค้งกระโดดไปจุดหมาย ควบคุมตำแหน่งเอง ไม่ใช้แรงโน้มถ่วง
       // ย่อเก็บแรงบนพื้นก่อน แล้วพุ่งขึ้น ค้างกลางอากาศครู่หนึ่ง ก่อนดิ่งปักลงเร็ว
-      const before = this.leapT; this.leapT += dt; const u = THREE.MathUtils.clamp((this.leapT - SS.slamWind) / (SS.slamTime - SS.slamWind), 0, 1), top = .62
-      if (before < SS.slamWind && this.leapT >= SS.slamWind) { this.onSfx('jump', .8); this.fov = 6; impact.dust(p, 14, 3.5, .8); skillFx.pulse(p, 1.8, this.outfit.accent) }
-      const go = Math.min(1, u / .85); p.lerpVectors(this.leapFrom, this.leapTo, go * go * (3 - 2 * go)); p.y = SS.slamHeight * (u < top ? 1 - (1 - u / top) ** 2 : 1 - ((u - top) / (1 - top)) ** 2.6); this.vel.set(0, 0, 0)
+      const J = this.jump, before = this.leapT; this.leapT += dt; const u = THREE.MathUtils.clamp((this.leapT - J.wind) / (J.time - J.wind), 0, 1), top = J.judge ? .74 : .62
+      if (before < J.wind && this.leapT >= J.wind) { this.onSfx('jump', .8); this.fov = 6; impact.dust(p, 14, 3.5, .8); skillFx.pulse(p, 1.8, this.outfit.accent) }
+      const go = Math.min(1, u / .85); p.lerpVectors(this.leapFrom, this.leapTo, go * go * (3 - 2 * go)); p.y = J.height * (u < top ? 1 - (1 - u / top) ** (J.judge ? 4 : 2) : 1 - ((u - top) / (1 - top)) ** 2.6); this.vel.set(0, 0, 0)
       if (u >= 1) {
         p.y = 0; this.grounded = true; this.state = 'slam'; this.timer = .72; this.fov = 11
         this.play('X_Plant', .02, 1, true); this.onSfx('slam'); this.onSfx('boom', 1.3)
-        skillFx.slam(this.front(.45, 0), SS.slamR, this.outfit.accent, 1.2); this.onSlam(p.clone())
+        if (!J.judge) { skillFx.slam(this.front(.45, 0), J.r, this.outfit.accent, 1.2); this.onSlam(p.clone()) }
       }
     }
+    else if (this.state === 'cast') { damp(.001); if (this.timer <= 0 || (this.timer < .4 && (mv.len > .3 || peek('roll') || peek('jump') || peek('attack') || peek('skillE') || peek('skillR')))) this.state = 'move' }
     else if (this.state === 'slam') { damp(.001); if (this.timer <= 0 || (this.timer < .38 && (peek('roll') || peek('jump')))) this.state = 'move' }
     else if (this.state === 'attack') {
       damp(.004)
@@ -268,7 +276,7 @@ export class Player {
       if (this.atkCombo && take('attack', 700)) this.queued = true // กดล่วงหน้าได้ ต่อคอมโบเมื่อดาบฟาดจบ
       if (k < hits[0][0] && (aim || this.aimTarget)) { const a = aim ?? this.aimTarget!.p; this.face = Math.atan2(a.x - p.x, a.z - p.z) } // หันตามเป้าระหว่างง้าง
       if (this.hitIdx < hits.length - 1 && k > hits[this.hitIdx][1]) { this.hitIdx++; this.swingId++; this.sounded = false } // ท่าที่โดนหลายครั้ง
-      if (!this.sounded && k >= hits[this.hitIdx][0]) { this.sounded = true; this.onSfx('swing', this.sw.pitch) }
+      if (!this.sounded && k >= hits[this.hitIdx][0]) { this.sounded = true; this.onSfx('swing', this.sw.pitch); const w = this.sw.wave; if (w !== undefined) { divine.wave(this.front(.6, 0), this.face, w === 'ground' ? 0 : w, w === 'ground'); this.fov = Math.max(this.fov, w === 'ground' ? 7 : 3) } }
       if (this.sw === GS.heavy && !this.struck && k >= .5) { // ดาบจมพื้น
         this.struck = true; const c = this.charge, at = this.front(2, 0); skillFx.slam(at, 1.7 + c * 1.6, this.outfit.accent, .6 + c * .7); this.fov = 4 + c * 8; this.onSfx('slam', 1.25 - c * .3); this.onQuake(.25 + c * .4)
       }
@@ -279,7 +287,7 @@ export class Player {
     if (this.state === 'move') {
       // ทิศทางอิงกล้อง: ดันขึ้น = เดินออกจากกล้อง
       const sx = Math.sin(camYaw), cz = Math.cos(camYaw), wx = mv.x * cz + mv.y * sx, wz = -mv.x * sx + mv.y * cz
-      const spd = (mv.len > .7 ? RUN : WALK) * slowMul, k = this.grounded ? this.slip > 0 ? 1.7 : 14 : 4
+      const spd = (mv.len > .7 ? RUN : WALK) * slowMul * (this.weapon.run ?? 1), k = this.grounded ? this.slip > 0 ? 1.7 : 14 : 4
       this.vel.x += (wx * spd - this.vel.x) * Math.min(1, k * dt); this.vel.z += (wz * spd - this.vel.z) * Math.min(1, k * dt)
       if (mv.len > .05) this.face = Math.atan2(wx, wz)
       const spend = (c: number) => { this.st -= c; this.stDelay = .6; return true }
@@ -294,13 +302,14 @@ export class Player {
       else if (this.grounded && this.cd.e <= 0 && take('skillE')) this.skill('e', mv.len > .05 ? this.face : undefined, aim)
       else if (this.grounded && this.cd.r <= 0 && take('skillR')) this.skill('r', mv.len > .05 ? this.face : undefined, aim)
       else if (this.grounded && this.flasks > 0 && this.hp < STATS.hp && take('heal')) { this.flasks--; this.state = 'heal'; this.healed = false; this.dur = this.timer = 1.1; this.vfx = 0; this.play('X_Drink', .08, 1.18, true); this.onSfx('sit', 1.6) }
-      else if (this.grounded) { const h = Math.hypot(this.vel.x, this.vel.z); this.play(h > 4.4 ? 'Running_A' : h > .5 ? 'Walking_A' : this.weapon.idle, .2, h > 4.4 ? 1 : Math.max(.7, h / WALK)) }
+      else if (this.grounded) { const h = Math.hypot(this.vel.x, this.vel.z); this.play(h > 4.4 ? 'Running_A' : h > .5 ? 'Walking_A' : this.weapon.idle, .2, h > 4.4 ? Math.max(1, h / RUN) : Math.max(.7, h / WALK)) }
       else if (this.vel.y < 0) this.play('Jump_Idle', .25)
     }
     if (this.stDelay <= 0 && this.state !== 'attack' && this.state !== 'roll') this.st = Math.min(STATS.st, this.st + STATS.stRegen * dt * (this.state === 'heal' ? .4 : 1))
     // แรงโน้มถ่วงลอยตัวนิดหน่อยที่จุดสูงสุด ให้ฟีลกระโดดแบบเกมแพลตฟอร์ม
     if (!this.grounded && this.state !== 'leap') { const g = this.vel.y > 0 && this.vel.y < 3 ? GRAV * .55 : GRAV; this.vel.y -= g * dt }
-    p.addScaledVector(this.vel, dt)
+    // พุ่งเร็วมากแบ่งก้าวย่อย จะได้ไม่ทะลุบ้านกับกำแพง
+    const hop = Math.max(1, Math.ceil(Math.hypot(this.vel.x, this.vel.z) * dt / .3)); for (let i = 0; i < hop; i++) { p.addScaledVector(this.vel, dt / hop); if (i < hop - 1) collide(p, RADIUS, col) }
     if (this.state !== 'leap' && p.y <= 0) { if (!this.grounded && this.vel.y < -6) { this.onSfx('land'); impact.dust(p, 9, 2.6, .45, 0xd8c09a, .3) }; this.grounded = true; p.y = 0; this.vel.y = 0 }
     // เสียงเท้า: ทุกระยะก้าวตอนเดินบนพื้น เหยียบเมือกเป็นเสียงหนืด
     const hs = Math.hypot(this.vel.x, this.vel.z)
@@ -319,17 +328,17 @@ export class Player {
     if (this.blade) {
       this.blade.o.updateWorldMatrix(true, false); const a = this.blade.o.localToWorld(this.blade.a.clone()), b = this.blade.o.localToWorld(this.blade.b.clone()), h = this.sw.hits[this.hitIdx], k = this.atkK
       // เริ่มเส้นก่อนช่วงโดนนิดหน่อย ให้โค้งเต็มวง
-      const on = (this.state === 'attack' && !this.holding && k > h[0] - .06 && k < h[1] + .04) || (this.state === 'bash' && !this.dash.stop && this.bashing) || (this.state === 'leap' && this.leapT > SS.slamTime * .68)
+      const on = (this.state === 'attack' && !this.holding && k > h[0] - .06 && k < h[1] + .04) || (this.state === 'bash' && !this.dash.stop && this.bashing) || (this.state === 'leap' && this.leapT > this.jump.time * .68)
       this.trail.update(dt, a, b, on, this.outfit.accent)
       const g = this.trail.glow; g.visible = this.state === 'attack' && this.charging && this.charge > .02 && !(this.released && k > h[1]); if (g.visible) { g.position.copy(b); g.scale.setScalar((.5 + this.charge * 1.9) * (1 + Math.sin(this.holdT * 40) * .12)); (g.material as THREE.SpriteMaterial).rotation = this.holdT * 3 }
     }
     // แสงใบดาบ เงาตามตัว พายุหมุน กรวยพุ่ง
-    const skill = this.state === 'leap' || this.dashing || (this.state === 'slam' && this.timer > .3) || (this.state === 'attack' && !this.atkCombo), acc = this.outfit.accent, kk = this.atkK
+    const skill = this.state === 'cast' || this.state === 'leap' || this.dashing || (this.state === 'slam' && this.timer > .3) || (this.state === 'attack' && !this.atkCombo), acc = this.outfit.accent, kk = this.atkK
     this.skin.glow.value.lerp(new THREE.Color(acc).multiplyScalar(skill ? this.charging ? .25 + this.charge * 1.3 : .9 : 0), Math.min(1, 12 * dt)); this.skin.u.uTime.value += dt; this.trail.glow.material.color.set(acc)
     const spinning = this.state === 'attack' && this.sw === GS.spin && kk > .2 && kk < .7
-    skillFx.spin(spinning, p, acc); skillFx.dash(this.bashing && this.bashT < this.dash.time, p, this.face, acc, this.dash.stop ? 1.25 : .75)
-    this.ghostT -= dt; const air = this.state === 'leap' && this.leapT > SS.slamWind
-    if ((this.bashing || air || spinning) && this.ghostT <= 0) { this.ghostT = .055; this.ghost(); if (this.bashing || air) skillFx.motes(p.clone().setY(p.y + .8), 3, acc, .6, .35, .5, .3) }
+    skillFx.spin(spinning, p, acc); skillFx.dash(this.bashing && this.bashT < this.dash.time, p, this.face, acc, this.dash.stop ? 1.25 : this.dash.speed > 30 ? 1.1 : .75)
+    this.ghostT -= dt; const air = this.state === 'leap' && this.leapT > this.jump.wind
+    if ((this.bashing || air || spinning) && this.ghostT <= 0) { this.ghostT = this.dash.speed > 30 && this.bashing ? .03 : .055; this.ghost(); if (this.bashing || air) skillFx.motes(p.clone().setY(p.y + .8), 3, acc, .6, .35, .5, .3) }
     this.ghostList.forEach((g, i) => { g.t += dt; const a = Math.max(0, 1 - g.t / .32); this.ghostMat[i].uniforms.uA.value = a * .6; g.root.visible = a > 0 })
     this.fov = Math.max(0, this.fov - this.fov * 6 * dt)
     // ขวดยาในมือแทนดาบตอนดื่ม
@@ -353,8 +362,17 @@ export class Player {
   /** ใช้สกิลตามอาวุธที่สวม */
   private skill(k: SkillKey, want?: number, aim?: THREE.Vector3) {
     this.cd[k] = this.weapon.skills[k].cd
-    if (this.weapon.id === 'swordShield') { if (k === 'q') this.guard(); else if (k === 'e') this.bash(want, aim); else this.leap(want, aim) }
+    if (this.weapon.id === 'dawnblade') { if (k === 'q') this.volley(want, aim); else if (k === 'e') this.riftDash(want, aim); else this.leap(want, aim, JUDGE) }
+    else if (this.weapon.id === 'swordShield') { if (k === 'q') this.guard(); else if (k === 'e') this.bash(want, aim); else this.leap(want, aim) }
     else { if (k === 'q') this.spin(); else if (k === 'e') this.heavy(want, aim); else this.thrust(want, aim) }
+  }
+  // ---------- สกิลดาบรุ่งอรุณ ----------
+  /** Q เรียกดาบแสงพุ่งหาเป้า */
+  private volley(want?: number, aim?: THREE.Vector3) { this.aimAt(want, aim, DAWN.dartRange); this.state = 'cast'; this.timer = .95; this.vel.set(0, 0, 0); this.fov = 5; this.play('X_Call', .05, 1, true); divine.volley(this.root.position.clone(), this.face, this.targets()) }
+  /** E พุ่งทะลุ ทิ้งรอยแสง */
+  private riftDash(want?: number, aim?: THREE.Vector3) {
+    this.aimAt(want, aim, DAWN.dashRange); this.dash = { dmg: DAWN.dashDmg, time: DAWN.dashTime, stop: false, stagger: false, speed: DAWN.dashSpeed, rift: true }
+    this.state = 'bash'; this.bashT = -DAWN.dashWind; this.bashId++; this.timer = .5; this.vel.set(0, 0, 0); this.play('X_Thrust', .03, 1.5, true); this.onSfx('ray', .7)
   }
   // ---------- สกิลดาบสองมือ ----------
   /** Q หมุนดาบรอบตัว 2 รอบ (โดนรอบทิศ) */
@@ -364,7 +382,7 @@ export class Player {
   /** R แทงพุ่งทะลุ */
   private thrust(want?: number, aim?: THREE.Vector3) {
     this.aimAt(want, aim, GS.thrustRange)
-    this.dash = { dmg: GS.thrustDmg, time: GS.thrustTime, stop: false, stagger: false }
+    this.dash = { dmg: GS.thrustDmg, time: GS.thrustTime, stop: false, stagger: false, speed: GS.thrustSpeed }
     this.state = 'bash'; this.bashT = -GS.thrustWind; this.bashId++; this.timer = .82; this.vel.set(0, 0, 0)
     this.play('X_Thrust', .04, 1, true); this.onSfx('guard', .8)
   }
@@ -389,20 +407,20 @@ export class Player {
   /** E พุ่งกระแทกโล่ไปทางเป้า */
   private bash(want?: number, lock?: THREE.Vector3) {
     this.aimAt(want, lock, SS.bashRange)
-    this.dash = { dmg: SS.bashDmg, time: SS.bashTime, stop: true, stagger: true }
+    this.dash = { dmg: SS.bashDmg, time: SS.bashTime, stop: true, stagger: true, speed: SS.bashSpeed }
     this.state = 'bash'; this.bashT = -SS.bashWind; this.bashId++; this.timer = .62; this.vel.set(0, 0, 0)
     this.play('X_Bash', .04, 1, true); this.onSfx('guard', .8)
   }
   /** R กระโดดไปหาเป้า (ล็อก > ใกล้สุดในระยะ > ข้างหน้า) แล้วฟาดพื้น */
-  private leap(want?: number, lock?: THREE.Vector3) {
-    const p = this.root.position, t = lock ? undefined : this.pickTarget(want ?? this.face, want === undefined, SS.slamRange)
+  private leap(want?: number, lock?: THREE.Vector3, j = SLAM) {
+    this.jump = j; const range = j.judge ? DAWN.judgeRange : SS.slamRange, p = this.root.position, t = lock ? undefined : this.pickTarget(want ?? this.face, want === undefined, range)
     const a = lock ?? t?.p, r = lock ? 2 : t?.r ?? 0
     if (a) this.face = Math.atan2(a.x - p.x, a.z - p.z); else if (want !== undefined) this.face = want
     const dir = new THREE.Vector3(Math.sin(this.face), 0, Math.cos(this.face))
-    const dist = a ? THREE.MathUtils.clamp(Math.hypot(a.x - p.x, a.z - p.z) - r - .5, 0, SS.slamRange) : 5
+    const dist = a ? THREE.MathUtils.clamp(Math.hypot(a.x - p.x, a.z - p.z) - r - .5, 0, range) : 5
     this.leapFrom.copy(p).setY(0); this.leapTo.copy(p).setY(0).addScaledVector(dir, dist); this.leapT = 0
     this.state = 'leap'; this.grounded = false; this.vel.set(0, 0, 0)
-    this.play('X_Leap', .04, 1, true); this.onSfx('guard', .7)
+    this.play(j.judge ? 'X_Judge' : 'X_Leap', .04, 1, true); this.onSfx('guard', .7); if (j.judge) divine.judge(this.leapTo, j.time)
   }
   private swing(want?: number, lock?: THREE.Vector3) {
     const p = this.root.position, w = this.weapon, sw = w.combo[this.combo % w.combo.length]
@@ -410,7 +428,7 @@ export class Player {
     const a = lock ?? this.aimTarget?.p
     if (a) this.face = Math.atan2(a.x - p.x, a.z - p.z); else if (want !== undefined) this.face = want
     this.st -= w.stAttack; this.stDelay = .6
-    this.startSwing(sw, w.speed, true); this.combo++
+    this.startSwing(sw, sw.rate ?? w.speed, true); this.combo++
     // ก้าวเข้าหาเป้า: ไกลก้าวยาว ใกล้แทบไม่ขยับ
     const gap = a && this.aimTarget ? Math.hypot(a.x - p.x, a.z - p.z) - this.aimTarget.r : lock ? Math.hypot(lock.x - p.x, lock.z - p.z) - 2 : 1.5
     const lunge = THREE.MathUtils.clamp(gap * 3, 1, 6)

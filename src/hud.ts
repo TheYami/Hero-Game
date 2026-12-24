@@ -2,7 +2,7 @@
 import type * as THREE from 'three'
 import { STATS, type Player } from './player.ts'
 import { OUTFITS, outfitSvg, type Outfit, type OutfitId } from './outfit.ts'
-import { SKILL_SVG, WEAPONS, type SkillKey, type Weapon } from './weapons.ts'
+import { SKILL_SVG, WEAPONS, type SkillKey, type Weapon, type WeaponId } from './weapons.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
 interface BossView { hp: number; maxHp: number; rage: number }
@@ -15,7 +15,7 @@ export class Hud {
   /** กดเลือกอาวุธในหน้าต่างอุปกรณ์ */
   onPickWeapon: (w: Weapon) => void = () => {}
   /** ชุดที่มี และการกดเลือกชุด */
-  owned = new Set<OutfitId>(['wanderer']); onPickOutfit: (o: Outfit) => void = () => {}
+  owned = new Set<string>(['wanderer']); onPickOutfit: (o: Outfit) => void = () => {}
   private skills = $('#skills'); private gearEl = $('#gear'); private skillWeapon = ''; private wasReady: Record<string, boolean> = {}
   constructor(bossName: string) { $('#boss span').textContent = bossName }
   update(dt: number, h: Player, boss: BossView | null) {
@@ -58,7 +58,7 @@ export class Hud {
       <dt>ระยะดาบ</dt><dd>${w.reach}</dd><dt>สตามินาต่อการฟัน</dt><dd>${w.stAttack}</dd>
       <dt>ยาฟื้นฟู</dt><dd>${STATS.flasks} ขวด (+${STATS.flaskHeal})</dd>
       <dt>กลิ้งหลบอมตะ</dt><dd>${STATS.rollInvuln} วิ</dd></dl>`
-    for (const b of this.gearEl.querySelectorAll<HTMLButtonElement>('[data-w]')) b.onclick = () => { const x = WEAPONS[b.dataset.w as Weapon['id']]; if (x.id !== h.weapon.id) { this.onPickWeapon(x); this.gear(h) } }
+    for (const b of this.gearEl.querySelectorAll<HTMLButtonElement>('[data-w]')) b.onclick = () => { const x = WEAPONS[b.dataset.w as WeaponId]; if (x.id !== h.weapon.id) { this.onPickWeapon(x); this.gear(h) } }
     for (const b of this.gearEl.querySelectorAll<HTMLButtonElement>('[data-o]')) b.onclick = () => { const o = OUTFITS[b.dataset.o as OutfitId]; if (o.id !== h.outfit.id) { this.onPickOutfit(o); this.gear(h) } }
     this.gearEl.classList.add('on')
   }

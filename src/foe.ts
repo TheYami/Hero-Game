@@ -1,30 +1,30 @@
-// ศัตรูที่สู้ด้วยดาบได้: ลูกน้องปีศาจ และราชาปีศาจ (ไฟต์ในเรื่อง)
+// ราชาปีศาจ (ไฟต์ในบทเปิดเรื่อง) · ลูกน้องอยู่ใน horde.ts
 import * as THREE from 'three'
 import { Actor } from './actor.ts'
-import { makeImp, makeKing } from './demons.ts'
+import { makeKing } from './demons.ts'
 import { dangerMat, impact, skillFx, SwordTrail } from './fx.ts'
 import { collide, type Colliders } from './island.ts'
 import type { Built } from './people.ts'
 import type { Player } from './player.ts'
 import type { SfxName } from './sfx.ts'
-import { SWORD_SHIELD as SS } from './weapons.ts'
 
-export const IMP = { hp: 90, dmg: 10, reach: 1.9, wind: .72, speed: 3.6, leapWind: .95, leapDmg: 13 }
-export const KING = { dmg: 24, reach: 4.8, speed: 2.7, waveR: 3.6, dashDmg: 26, leapDmg: 30, leapR: 4.4, fireDmg: 18, fireR: 1.5, fires: 6 }
+/** breakAt = เลือดเหลือสัดส่วนนี้แล้วเข้าคัตซีน (ลด 30%) */
+export const KING = { hp: 52000, breakAt: .7, dmg: 34, reach: 4.8, speed: 3.1, waveR: 3.6, dashDmg: 38, leapDmg: 44, leapR: 4.4, fireDmg: 24, fireR: 1.5, fires: 6 }
 /** งานรอบตัวที่ศัตรูเรียกใช้ */
-export interface Stage { sfx: (n: SfxName, at: THREE.Vector3, vol?: number, pitch?: number) => void; shake: (v: number) => void; hit: () => void; col: Colliders }
+export interface Stage { sfx: (n: SfxName, at: THREE.Vector3, vol?: number, pitch?: number) => void; shake: (v: number) => void; /** ฟันโดน: light = กระตุกเบา ๆ (ฟันกองทัพ) */ hit: (light?: boolean) => void; col: Colliders }
 /** hit = เวลาในท่าที่ดาบลงพอดี, wind = เวลาง้างจริงในเกม, after = พักหลังลงดาบ */
 interface Blow { clip: string; hit: number; wind: number; reach: number; arc: number; dmg: number; after: number; wave?: number; dash?: number; leap?: boolean; cast?: boolean; next?: () => Blow | undefined; fade?: number }
 const flat = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z)
 
 abstract class Foe extends Actor {
-  hp = 1; r = .45; dead = false; protected st: 'wait' | 'chase' | 'wind' | 'after' | 'stun' | 'gone' = 'wait'; protected t2 = 0; private seen = { swing: -1, bash: -1 }; protected blow?: Blow; private flash = 0
+  hp = 1; r = .45; dead = false; protected st: 'wait' | 'chase' | 'wind' | 'after' | 'stun' | 'gone' = 'wait'; protected t2 = 0; private seen = { swing: -1, bash: -1 }; protected blow?: Blow; protected flash = 0
   constructor(body: Built, scale: number, o: ConstructorParameters<typeof Actor>[2], protected hero: Player, protected stage: Stage) { super(body, scale, o) }
   /** กำลังง้างหรือฟันอยู่ (ไว้จำกัดจำนวนตัวที่รุมพร้อมกัน) */
   get attacking() { return this.st === 'wind' }
   abstract damage(n: number): void
-  /** กระโดดปักดาบของผู้เล่นลงใกล้ตัว */
-  slam(at: THREE.Vector3) { if (!this.dead && this.pos.distanceTo(at) - this.r < SS.slamR) { this.damage(SS.slamDmg); this.stage.hit() } }
+  private keys = new Set<number>()
+  /** โดนพลังเป็นวง (คลื่นดาบ ดาบแสง ดาบยักษ์) key = ชุดการโจมตี โดนชุดละครั้ง */
+  smite(at: THREE.Vector3, r: number, dmg: number, key: number) { if (this.dead || this.pos.y > 2.6 || this.keys.has(key) || flat(this.pos, at) - this.r > r) return 0; if (this.keys.size > 60) this.keys.clear(); this.keys.add(key); this.damage(dmg); return 1 }
   /** ผู้เล่นฟัน/พุ่งโดนตัวนี้ไหม */
   private takeHits() {
     const h = this.hero, p = h.root.position, dx = this.pos.x - p.x, dz = this.pos.z - p.z, d = Math.hypot(dx, dz); if (this.pos.y > 1.6) return
@@ -51,39 +51,6 @@ abstract class Foe extends Actor {
   }
 }
 
-export class Imp extends Foe {
-  hp = IMP.hp; private side = Math.random() < .5 ? 1 : -1; private cool = .4 + Math.random() * .8; private size: number; private taunted = false
-  constructor(i: number, hero: Player, stage: Stage) { const s = [1.3, 1.2, 1.4, 1.25][i % 4]; super(makeImp(i), s, { eye: .92 }, hero, stage); this.size = s }
-  /** กลับมาใหม่ที่จุดนี้ */
-  reset(x: number, z: number) { this.hp = IMP.hp; this.dead = false; this.st = 'wait'; this.t2 = 0; this.taunted = false; this.cool = .4 + Math.random() * .8; this.rig.root.scale.setScalar(this.size); this.free(); this.play('Idle', 0, 1, true); return this.place(x, z) }
-  wake() { if (this.st === 'wait') { this.st = 'chase'; this.t2 = 0 } }
-  damage(n: number) {
-    this.hp -= n; this.spark(); this.pos.y = 0; const p = this.hero.root.position, dx = this.pos.x - p.x, dz = this.pos.z - p.z, d = Math.hypot(dx, dz) || 1; this.pos.x += dx / d * .35; this.pos.z += dz / d * .35
-    if (this.hp <= 0) { this.dead = true; this.st = 'gone'; this.t2 = 0; this.act('Death', 1, true, .06); this.stage.sfx('die', this.pos, .35, 1.8); return }
-    this.st = 'stun'; this.t2 = 0; this.act('Hit', 1, false, .04)
-  }
-  think(dt: number, may: boolean) {
-    this.cool -= dt; const d = this.toHero(), b = this.blow
-    if (this.st === 'chase') {
-      if (this.hero.dead) { if (!this.taunted) { this.taunted = true; this.act('Taunt') } return }
-      if (d < IMP.reach * .85 && this.cool <= 0 && may) this.begin({ clip: 'Chop', hit: .5, wind: IMP.wind, reach: IMP.reach, arc: .9, dmg: IMP.dmg, after: .7 })
-      else if (d > 3 && d < 5.2 && this.cool <= -.5 && may) this.begin({ clip: 'Pounce', hit: .75, wind: IMP.leapWind, reach: IMP.reach, arc: 1.1, dmg: IMP.leapDmg, dash: d - 1.1, after: .85 })
-      else if (d > IMP.reach * (may ? .8 : 1.9)) { this.free(); this.step(dt, IMP.speed) }
-      else { this.free(); this.step(dt, 0); this.pos.x += Math.cos(this.face) * this.side * dt; this.pos.z -= Math.sin(this.face) * this.side * dt } // ย่องวนดูเชิง
-    } else if (this.st === 'wind') {
-      const k = this.t2 / b!.wind; if (b!.dash) { if (k < .5) this.look(this.hero.root.position); else { const j = Math.min(1, (k - .5) * 2), v = b!.dash / (b!.wind * .5); this.pos.x += Math.sin(this.face) * v * dt; this.pos.z += Math.cos(this.face) * v * dt; this.pos.y = Math.sin(j * Math.PI) * .75 } } else if (k < .6) this.step(dt, .6)
-      if (this.t2 >= b!.wind) { this.pos.y = 0; if (b!.dash) impact.dust(this.pos, 6, 1.6, .5); this.strike(); this.st = 'after'; this.t2 = 0 }
-    } else if (this.st === 'after') { if (this.t2 > b!.after) { this.st = 'chase'; this.cool = .5 + Math.random() * 1.1; this.side *= -1 } }
-    else if (this.st === 'stun') { if (this.t2 > .5) this.st = 'chase' }
-  }
-  /** สลายเป็นเถ้า · คืน true เมื่อหายหมดแล้ว */
-  fade(dt: number) {
-    if (!this.dead) return false; const k = THREE.MathUtils.clamp((this.t2 - 1) / .8, 0, 1)
-    if (k > 0 && Math.random() < dt * 40) skillFx.motes(this.pos.clone().setY(.3), 2, 0xff5a2a, .8, .4, .8, 1)
-    this.rig.root.scale.setScalar(this.size * (1 - k * .9)); return k >= 1
-  }
-}
-
 /** เสาไฟพุ่งจากพื้น */
 const pillarMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uK: { value: 0 } }, vertexShader: 'varying vec2 vU; uniform float uK; void main(){ vU = uv; vec3 p = position; p.xz *= 1. + sin(uv.y * 9. - uK * 22.) * .09 + uv.y * .35; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }',
   fragmentShader: `varying vec2 vU; uniform float uK; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(vec2(mod(i.x,10.),i.y)), h(vec2(mod(i.x+1.,10.),i.y)), f.x), mix(h(vec2(mod(i.x,10.),i.y+1.)), h(vec2(mod(i.x+1.,10.),i.y+1.)), f.x), f.y); }
@@ -91,7 +58,7 @@ const pillarMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite
 interface Mark { ring: THREE.Mesh; m: THREE.ShaderMaterial; pillar: THREE.Mesh; pm: THREE.ShaderMaterial; t: number; dur: number; r: number; burst: number; fire: boolean }
 
 export class DemonKing extends Foe {
-  r = .95; cool = 1.2; private last = ''; private trail = new SwordTrail(); private marks: Mark[] = []; private air = { on: false, from: new THREE.Vector3(), to: new THREE.Vector3() }; private queue = 0; private queueT = 0; private foot = 0; private k = this.body as ReturnType<typeof makeKing>
+  hp = KING.hp; r = .95; cool = 1.2; private last = ''; private trail = new SwordTrail(); private marks: Mark[] = []; private air = { on: false, from: new THREE.Vector3(), to: new THREE.Vector3() }; private queue = 0; private queueT = 0; private foot = 0; private k = this.body as ReturnType<typeof makeKing>
   constructor(hero: Player, stage: Stage) {
     const b = makeKing(); super(b, 1.65, { eye: 1.74, cape: { dress: { out: 0x2c060e, lining: 0x8a1020, len: 1.12, tatter: .55, edge: 0xff3a1a }, S: 1.75, pin: b.cape } }, hero, stage); this.speed = 2.2
     for (let i = 0; i < 8; i++) { const m = dangerMat(), ring = new THREE.Mesh(new THREE.CircleGeometry(1, 56), m), pm = pillarMat(), pillar = new THREE.Mesh(new THREE.CylinderGeometry(.8, 1, 1, 24, 12, true).translate(0, .5, 0), pm); ring.rotation.x = -Math.PI / 2; ring.renderOrder = 2; ring.visible = pillar.visible = false; pillar.frustumCulled = false; this.marks.push({ ring, m, pillar, pm, t: 0, dur: 1, r: 1, burst: -1, fire: false }) }
@@ -99,10 +66,11 @@ export class DemonKing extends Foe {
   addTo(s: THREE.Object3D) { super.addTo(s); s.add(this.trail.mesh); for (const m of this.marks) s.add(m.ring, m.pillar); return this }
   /** เตรียม shader ตอนโหลด */
   warmFx(v: boolean) { for (const m of this.marks) { m.ring.visible = m.pillar.visible = v; m.burst = -1; m.t = 9 } }
-  fight() { this.st = 'chase'; this.cool = .8; this.last = '' }
-  rest() { this.st = 'wait'; this.free(); this.queue = 0; this.air.on = false; this.pos.y = 0; this.warmFx(false); this.trail.mesh.visible = false }
-  /** ฟันแทบไม่เข้า */
-  damage() { this.spark(2.4) }
+  fight() { this.hp = KING.hp; this.st = 'chase'; this.cool = .8; this.last = '' }
+  rest() { this.st = 'wait'; this.flash = 0; this.body.u.uFlash.value.setScalar(0); this.free(); this.queue = 0; this.air.on = false; this.pos.y = 0; this.warmFx(false); this.trail.mesh.visible = false }
+  /** เลือดลดได้จริง แต่ไม่ต่ำกว่าจุดที่เข้าคัตซีน */
+  damage(n: number) { this.hp = Math.max(KING.hp * KING.breakAt, this.hp - n); this.spark(1.8); this.flash = .5 }
+  get broken() { return this.hp <= KING.hp * KING.breakAt }
   private mark(at: THREE.Vector3, r: number, dur: number, fire: boolean) { const m = this.marks.find(q => !q.ring.visible && q.burst < 0); if (!m) return; m.ring.position.set(at.x, .07, at.z); m.ring.scale.setScalar(r); m.ring.visible = true; Object.assign(m, { t: 0, dur, r, fire, burst: -1 }) }
   private ahead(d: number) { return this.pos.clone().add(new THREE.Vector3(Math.sin(this.face) * d, 0, Math.cos(this.face) * d)).setY(0) }
   private pick(d: number): Blow | undefined {

@@ -55,7 +55,7 @@ class Impact {
       fragmentShader: 'uniform sampler2D uMap; varying vec3 vC; varying vec2 vA; void main(){ vec2 p = gl_PointCoord - .5; float c = cos(vA.y), s = sin(vA.y); float a = texture2D(uMap, vec2(p.x*c - p.y*s, p.x*s + p.y*c) + .5).a * vA.x; gl_FragColor = vec4(vC * (1.12 - gl_PointCoord.y * .3), a); }',
     })); this.pts.frustumCulled = false; this.root.add(this.pts)
     const map = starTex()
-    for (let i = 0; i < 6; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending })); s.visible = false; s.renderOrder = 9; this.root.add(s); this.stars.push({ s, t: 1, size: 1 }) }
+    for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending })); s.visible = false; s.renderOrder = 9; this.root.add(s); this.stars.push({ s, t: 1, size: 1 }) }
   }
   /** ฝุ่นกระจายออกรอบจุด */
   dust(at: THREE.Vector3, n: number, speed: number, size = .5, color: THREE.ColorRepresentation = 0xd8c09a, ring = 0) {
@@ -138,16 +138,16 @@ class SkillFx {
   private swirl = new THREE.Group(); private su = uni(); private swirlOn = false
   private cone: THREE.Mesh; private cu = uni(); private coneOn = false
   private gu = uni(); private glow!: THREE.Mesh // วงแสงบนพื้นแทนไฟจริง (ไฟจริงทำให้ทุกพิกเซลช้าลงแม้ไม่ได้ใช้)
-  private N = 260; private pts: THREE.Points; private mv = new Float32Array(this.N * 3); private ml = new Float32Array(this.N); private ms = new Float32Array(this.N).fill(1); private mi = 0; private mg = new Float32Array(this.N)
+  private N = 700; private pts: THREE.Points; private mv = new Float32Array(this.N * 3); private ml = new Float32Array(this.N); private ms = new Float32Array(this.N).fill(1); private mi = 0; private mg = new Float32Array(this.N)
   constructor() {
     const timed = (geo: THREE.BufferGeometry, frag: string) => { const u = uni(), m = new THREE.Mesh(geo, addMat(frag, u)); m.visible = false; this.root.add(m); return { m, u, t: 9, dur: 1, size: 1 } }
     const disc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), crown = new THREE.CylinderGeometry(1, .62, 1, 48, 1, true).translate(0, .5, 0)
-    for (let i = 0; i < 3; i++) this.cracks.push(timed(disc, `void main(){ vec2 p = vU * 2. - 1.; float r = length(p), a = atan(p.y, p.x); if (r > 1.) discard;
+    for (let i = 0; i < 6; i++) this.cracks.push(timed(disc, `void main(){ vec2 p = vU * 2. - 1.; float r = length(p), a = atan(p.y, p.x); if (r > 1.) discard;
       float c = 0.; for (int i = 0; i < 9; i++) { float f = float(i), an = f * .698 + hh(vec2(f, 3.)) * .5, len = .55 + hh(vec2(f, 7.)) * .45, d = a - an - (hn(vec2(r * 7., f * 9.)) - .5) * .5; d = abs(atan(sin(d), cos(d))) * r; c += smoothstep(.028 * (1.1 - r / len), .0, d) * step(r, len) + smoothstep(.1 * (1.1 - r / len), 0., d) * step(r, len) * .25; }
       float grow = smoothstep(uK * 9. + .02, uK * 9. - .15, r), fade = pow(1. - uK, 1.6); gl_FragColor = vec4((uC * c * 1.3 + vec3(1.) * c * c * .15 * (1. - uK) + uC * exp(-r * 5.) * .35 * (1. - uK)) * grow * fade, 1.); }`))
-    for (let i = 0; i < 3; i++) this.crowns.push(timed(crown, `void main(){ float n = hn(vec2(vU.x * 26., vU.y * 2.5 - uT * 5.)) * .6 + hn(vec2(vU.x * 60., vU.y * 4. - uT * 9.)) * .4, h = vU.y;
+    for (let i = 0; i < 6; i++) this.crowns.push(timed(crown, `void main(){ float n = hn(vec2(vU.x * 26., vU.y * 2.5 - uT * 5.)) * .6 + hn(vec2(vU.x * 60., vU.y * 4. - uT * 9.)) * .4, h = vU.y;
       float a = smoothstep(h * 1.05, h * 1.05 + .25, n + .28 - h * .25) * (1. - uK) * smoothstep(0., .06, h); gl_FragColor = vec4(mix(uC, vec3(1.), pow(max(1. - h, 0.), 3.) * .1) * a * .42, 1.); }`))
-    for (let i = 0; i < 5; i++) this.rings.push(timed(new THREE.PlaneGeometry(2, 2), 'void main(){ float r = length(vU * 2. - 1.); float w = smoothstep(.72, .95, r) * smoothstep(1., .95, r); gl_FragColor = vec4(mix(uC, vec3(1.), .1) * (w * .55 + smoothstep(.9, .95, r) * smoothstep(1., .97, r) * .6) * (1. - uK), 1.); }'))
+    for (let i = 0; i < 14; i++) this.rings.push(timed(new THREE.PlaneGeometry(2, 2), 'void main(){ float r = length(vU * 2. - 1.); float w = smoothstep(.72, .95, r) * smoothstep(1., .95, r); gl_FragColor = vec4(mix(uC, vec3(1.), .1) * (w * .55 + smoothstep(.9, .95, r) * smoothstep(1., .97, r) * .6) * (1. - uK), 1.); }'))
     // พายุหมุนรอบตัว: แผ่นเส้นลมแนวนอน + กำแพงลม
     const sw = `void main(){ vec2 p = vU * 2. - 1.; float r = length(p), a = atan(p.y, p.x); float s = hn(vec2(fract(a / 6.2832 - uT * 2.6 + r * .35) * 14., r * 12.)); float w = smoothstep(.32, .95, r) * smoothstep(1., .93, r); gl_FragColor = vec4(mix(uC, vec3(1.), .1) * (smoothstep(.55, .9, s) * w * .55 + smoothstep(.93, .97, r) * smoothstep(1., .98, r) * .35) * uK, 1.); }`
     for (const [y, s] of [[.35, 2.5], [.75, 3], [1.1, 2.7]] as const) { const d = new THREE.Mesh(disc, addMat(sw, this.su)); d.position.y = y; d.scale.setScalar(s); d.rotation.y = y * 5; this.swirl.add(d) }

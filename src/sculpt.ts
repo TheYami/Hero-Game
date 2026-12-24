@@ -106,10 +106,10 @@ function skin(x: number, y: number, z: number, bones: string[], joints: Joint[],
 
 /** ช่อผม/เส้นที่ปลายแหลมคม: กวาดหน้าตัดรูปเลนส์ไปตามเส้นโค้ง [x,y,z,ครึ่งกว้าง] · n = ทิศที่หันออก */
 export interface Lock { p: [number, number, number, number][]; n: P3; thick?: number; bones: string[]; c: [number, number]; rough?: number }
-export function strands(locks: Lock[], joints: Joint[]) {
-  const pos: number[] = [], col: number[] = [], surf: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [], J = new Map(joints.map((j, i) => [j.name, i])), A = 12, a = new THREE.Color(), b = new THREE.Color(), c = new THREE.Color()
+export function strands(locks: Lock[], joints: Joint[], sides = 12, segs = 6) {
+  const pos: number[] = [], col: number[] = [], surf: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [], J = new Map(joints.map((j, i) => [j.name, i])), A = sides, a = new THREE.Color(), b = new THREE.Color(), c = new THREE.Color()
   for (const l of locks) {
-    const cv = new THREE.CatmullRomCurve3(l.p.map(q => new THREE.Vector3(q[0], q[1], q[2])), false, 'centripetal'), N = l.p.length * 6, base = pos.length / 3, n0 = new THREE.Vector3(...l.n).normalize(); a.set(l.c[0]); b.set(l.c[1])
+    const cv = new THREE.CatmullRomCurve3(l.p.map(q => new THREE.Vector3(q[0], q[1], q[2])), false, 'centripetal'), N = l.p.length * segs, base = pos.length / 3, n0 = new THREE.Vector3(...l.n).normalize(); a.set(l.c[0]); b.set(l.c[1])
     for (let i = 0; i <= N; i++) {
       const t = i / N, v = cv.getPoint(t), T = cv.getTangent(t), f = t * (l.p.length - 1), k = Math.min(l.p.length - 2, Math.floor(f)), u = f - k, w = THREE.MathUtils.lerp(l.p[k][3], l.p[k + 1][3], u * u * (3 - 2 * u)), n = n0.clone().addScaledVector(T, -n0.dot(T)).normalize(), s = new THREE.Vector3().crossVectors(T, n), bw = new Map<number, number>()
       skin(v.x, v.y, v.z, l.bones, joints, J, 1, bw); const top = [...bw].sort((x, y) => y[1] - x[1]).slice(0, 4), S = top.reduce((x, y) => x + y[1], 0)

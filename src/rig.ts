@@ -32,7 +32,7 @@ export const stand = (o: Partial<Pose> = {}): Pose => ({ ...copy(STAND), ...o })
 
 export class Rig {
   root = new THREE.Group(); bones: THREE.Bone[]; skeleton: THREE.Skeleton; private J = new Map<string, number>(); private rest: THREE.Vector3[]
-  private pose: Pose; private from: Pose; private tgt: Pose; private fade = 1; private fadeDur = .2; clip?: Clip; private t = 0; private speed = 1; private phase = Math.random(); private pace = 0; private vel = V(); private last?: THREE.Vector3; private tilt: { a: number; v: number }[] = []; time = Math.random() * 9; private leanX = 0; private lastYaw = 0; private spin = 0; private dir = V(0, 0, 1); /** จำนวนก้าวที่เท้าลงพื้นแล้ว */ steps = 0
+  private pose: Pose; private from: Pose; private tgt: Pose; private fade = 1; private fadeDur = .2; clip?: Clip; private t = 0; private speed = 1; phase = Math.random(); private pace = 0; private vel = V(); private last?: THREE.Vector3; private tilt: { a: number; v: number }[] = []; time = Math.random() * 9; private leanX = 0; private lastYaw = 0; private spin = 0; private dir = V(0, 0, 1); /** จำนวนก้าวที่เท้าลงพื้นแล้ว */ steps = 0
   constructor(public b: Body) {
     this.bones = b.joints.map((j, i) => { const o = new THREE.Bone(); o.name = j.name; o.position.copy(j.a); this.J.set(j.name, i); this.root.add(o); return o }); this.rest = b.joints.map(j => j.a.clone())
     this.root.updateMatrixWorld(true); this.skeleton = new THREE.Skeleton(this.bones); this.pose = copy(b.rest); this.from = copy(b.rest); this.tgt = copy(b.rest); if (b.skirt) this.tilt = Array.from({ length: b.skirt }, () => ({ a: 0, v: 0 }))
