@@ -70,7 +70,7 @@ function painter(o: Meadow) {
     if (k < .5) out.copy(a).lerp(b, k * 2); else out.copy(b).lerp(c, k * 2 - 1); o.tone?.(x, z, out); return out
   }
 }
-const dirtAt = (o: Meadow, x: number, z: number) => THREE.MathUtils.clamp(o.dirt(x, z) + (noise(x * 1.7 + o.seed, z * 1.7) - .5) * .7 * Math.min(1, o.dirt(x, z) * 4), 0, 1)
+const dirtAt = (o: Meadow, x: number, z: number) => { const d = o.dirt(x, z); return d > 0 ? THREE.MathUtils.clamp(d + (noise(x * 1.7 + o.seed, z * 1.7) - .5) * .7 * Math.min(1, d * 4), 0, 1) : 0 }
 
 /** ผิวเกาะ: จานขอบมนไม่เรียบ พร้อมภาพสีพื้นที่อบไว้ */
 export function groundTop(o: Meadow) {
@@ -84,9 +84,9 @@ export function groundTop(o: Meadow) {
     if (j < rings && i < seg) { const p = j * (seg + 1) + i, q = p + seg + 1; idx.push(p, p + 1, q, p + 1, q + 1, q) }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals()
-  const N = o.span ? 1024 : 256, data = new Uint8Array(N * N * 4), paint = painter(o), soil = new THREE.Color(o.soil), c = new THREE.Color(), rgb = { r: 0, g: 0, b: 0 }
+  const N = o.span ? o.span > 300 ? 1536 : 1024 : 256, data = new Uint8Array(N * N * 4), paint = painter(o), soil = new THREE.Color(o.soil), c = new THREE.Color(), rgb = { r: 0, g: 0, b: 0 }
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = (i / (N - 1) - .5) * W, z = (j / (N - 1) - .5) * W, d = THREE.MathUtils.smoothstep(dirtAt(o, x, z), .25, .6)
+    const x = (i / (N - 1) - .5) * W, z = (j / (N - 1) - .5) * W; if (Math.hypot(x, z) > o.R * 1.06) continue; const d = THREE.MathUtils.smoothstep(dirtAt(o, x, z), .25, .6)
     c.copy(paint(x, z)).multiplyScalar(.72); if (d > 0) c.lerp(soil, d * (.85 + noise(x * 3, z * 3) * .15)); c.getRGB(rgb, THREE.SRGBColorSpace)
     data.set([rgb.r * 255, rgb.g * 255, rgb.b * 255, 255], (j * N + i) * 4)
   }

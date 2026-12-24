@@ -30,7 +30,7 @@ import { divine } from './divine.ts'
 import type { Element } from './boss.ts'
 import { Brood } from './brood.ts'
 import { collide } from './island.ts'
-import { buildForest, CAGE, forestMap, KING_DOOR, KINDS, LAIR, signpost, SOUTH_FIRE, WOOD_FIRE, WOOD_IN } from './forest.ts'
+import { buildForest, CAGE, forestMap, HEARTHS, KING_DOOR, KINDS, LAIR, signpost, WOOD_FIRE, WOOD_IN } from './forest.ts'
 import { chartOf, MiniMap, type Spot } from './minimap.ts'
 import { Riddles } from './riddles.ts'
 import { ElementFx, KNIGHT, KNIGHTS, SlimeKnight } from './slimeknight.ts'
@@ -73,8 +73,8 @@ const SAVE_KEY = lab ? 'hero3d-test' : 'hero3d-save'
 const save: { slimeDead?: boolean; weapon?: WeaponId; outfit?: OutfitId; outfits?: OutfitId[]; story?: Chapter; worn?: Inventory['worn']; bag?: Inventory['bag']; build?: Build; level?: number; exp?: number; /** ระบบเก่า: ถ่านไฟที่ถืออยู่ */ embers?: number; /** EXP ที่ทำตกไว้ */ lost?: { x: number; z: number; n: number; zone?: Zone }
   /** ป่าสไลม์: ชิ้นส่วนกุญแจ ประตูเปิดแล้ว ปราบราชาแล้ว ได้จี้แล้ว เคยเข้าป่าแล้ว ถ่านไฟที่เก็บแล้ว · hearth = กองไฟที่พักล่าสุด · arms = อาวุธหายาก */
   keys?: Element[]; door?: boolean; king?: boolean; pendant?: boolean; wood?: boolean; caches?: string[]; hearth?: Zone; arms?: WeaponId[]
-  /** ผนึกที่แก้แล้ว หัวเสาที่เก็บได้/ใส่แล้ว ผ่านกระดานฝึกแล้ว พักที่กองไฟใต้ · woods = รุ่นของป่า */
-  seals?: Element[]; orbs?: string[]; poles?: string[]; board?: boolean; south?: boolean; woods?: number } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
+  /** ผนึกที่แก้แล้ว หัวเสาที่เก็บได้/ใส่แล้ว ผ่านกระดานฝึกแล้ว พักที่กองไฟไหน (ลำดับใน HEARTHS) · woods = รุ่นของป่า */
+  seals?: Element[]; orbs?: string[]; poles?: string[]; board?: boolean; rest?: number; woods?: number } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
 const writeSave = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save))
 // ป่ารุ่นใหม่ (มีปริศนาและชาวบ้าน): เซฟที่เคยผ่านป่าเก่าให้เริ่มป่าใหม่ เลเวล แต้ม และของทั้งหมดอยู่ครบ
 if (!lab && save.woods !== 2) { if (save.wood) { localStorage.setItem('hero3d-save-old', JSON.stringify(save)); for (const k of ['keys', 'door', 'king', 'pendant', 'wood', 'caches'] as const) delete save[k] } save.woods = 2; if (save.story) writeSave() }
@@ -84,7 +84,7 @@ const chapter: Chapter = lab ? 'done' : ask !== null ? (['night', 'king', 'praye
 const CAMP_START = new THREE.Vector3(1.1, 0, 2.2), CAMP_FACE = Math.atan2(-1.1, -2.2)
 const DOOR_FRONT = new THREE.Vector3(0, 0, DOOR_Z + 2), FIRE_SIDE = new THREE.Vector3(0, 0, 2)
 const HOME_START = PYRE.clone().add(new THREE.Vector3(1.3, 0, 2)), HOME_FACE = Math.atan2(-1.3, -2)
-const homeFire = () => save.south ? SOUTH_FIRE : WOOD_FIRE, woodStart = () => homeFire().clone().add(new THREE.Vector3(-1.3, 0, -2)), WOOD_FACE = Math.atan2(1.3, 2), CITY_EXIT = new THREE.Vector3(0, 0, 22.4), WOOD_EXIT = WOOD_IN.clone().add(new THREE.Vector3(0, 0, -5)), DOOR_STEP = KING_DOOR.clone().add(new THREE.Vector3(0, 0, -3.4))
+const homeFire = () => HEARTHS[save.rest ?? 0] ?? WOOD_FIRE, woodStart = () => homeFire().clone().add(new THREE.Vector3(-1.3, 0, -2)), WOOD_FACE = Math.atan2(1.3, 2), CITY_EXIT = new THREE.Vector3(0, 0, 22.4), WOOD_EXIT = WOOD_IN.clone().add(new THREE.Vector3(0, 0, -5)), DOOR_STEP = KING_DOOR.clone().add(new THREE.Vector3(0, 0, -3.4))
 const inWood = chapter === 'done' && !lab && save.hearth === 'forest', START = lab ? CAMP_START : inWood ? woodStart() : HOME_START, START_FACE = lab ? CAMP_FACE : inWood ? WOOD_FACE : HOME_FACE
 
 async function start() {
@@ -149,7 +149,7 @@ async function start() {
   const growing = () => !lab && !story?.on && (zone === 'ruins' || zone === 'forest' || zone === 'arena') // ห้องซ้อมกับบทเปิดเรื่องไม่ได้และไม่เสีย EXP
   const city = () => zone === 'ruins' && !story?.on
   // ---------- ป่าสไลม์ ----------
-  const woodStage = { ...stage, hit: (light?: boolean) => onHit(light), col: forest.col }, brood = new Brood(hero, woodStage), fx = new ElementFx(hero, woodStage), kingFx = new ElementFx(hero, { ...stage, col: arena.col }), knights = KINDS.map(k => new SlimeKnight(k, hero, woodStage, fx, forest.root)), woodHaven = [{ x: WOOD_FIRE.x, z: WOOD_FIRE.z, r: 14 }, { x: SOUTH_FIRE.x, z: SOUTH_FIRE.z, r: 12 }], riddles = new Riddles(hero, forest.col, woodStage), map = new MiniMap(), charts = { forest: forestMap(), city: chartOf(kingdom.col, 26) }
+  const woodStage = { ...stage, hit: (light?: boolean) => onHit(light), col: forest.col }, brood = new Brood(hero, woodStage), fx = new ElementFx(hero, woodStage), kingFx = new ElementFx(hero, { ...stage, col: arena.col }), knights = KINDS.map(k => new SlimeKnight(k, hero, woodStage, fx, forest.root)), woodHaven = HEARTHS.map((f, i) => ({ x: f.x, z: f.z, r: i ? 12 : 14 })), riddles = new Riddles(hero, forest.col, woodStage), map = new MiniMap(), charts = { forest: forestMap(), city: chartOf(kingdom.col, 26) }
   forest.root.add(brood.root, fx.root, riddles.root); arena.root.add(kingFx.root); boss.magic = kingFx; kingFx.mul = BOSS.blade / KNIGHT.wave
   for (const k of knights) if (save.keys?.includes(k.k)) { k.dead = true; k.reset() }
   if (lab) riddles.bare(); else { riddles.load([...new Set([...save.seals ?? [], ...save.keys ?? []])], save.orbs ?? [], save.poles ?? [], !!save.board); for (const k of save.keys ?? []) riddles.free(k, true); for (const k of knights) { k.sealed = !riddles.done.has(k.k); k.harden(save.keys?.length ?? 0) } }
@@ -237,7 +237,7 @@ async function start() {
     yield* tale.talk('fisher', 'ถ้านางถูกพาลงใต้ ก็มีแต่เรือดำลำนั้นแหละ มันจะออกเมื่อหมอกลงจัด', .7, 'calm'); yield* tale.talk('lumber', 'ประตูเปิดแล้ว ทางลงใต้ไปเมืองท่าม่านหมอกโล่งแล้วล่ะ', -.6)
     yield* tale.talk('baker', 'พวกเราจะเฝ้ากองไฟรออยู่ตรงนี้ พานางกลับมาให้ได้นะ', .8, 'smile'); tale.hush(); hud.curtain(true, '#000'); yield .6
   }
-  const endVision = () => { if (zone !== 'forest') setZone('forest'); settle(); brood.scatter(woodHaven); wipe(); hero.place(WOOD_FIRE.clone().add(V3(-1.3, 0, -2.6)), WOOD_FACE); lead(); hud.curtain(false); save.pendant = true; save.south = false; save.hearth = 'forest'; writeSave(); hud.got('ได้ของสำคัญ', 'จี้ของเจ้าหญิง', art('ice', PENDANT_SVG)); sfx.play('victory') }
+  const endVision = () => { if (zone !== 'forest') setZone('forest'); settle(); brood.scatter(woodHaven); wipe(); hero.place(WOOD_FIRE.clone().add(V3(-1.3, 0, -2.6)), WOOD_FACE); lead(); hud.curtain(false); save.pendant = true; save.rest = 0; save.hearth = 'forest'; writeSave(); hud.got('ได้ของสำคัญ', 'จี้ของเจ้าหญิง', art('ice', PENDANT_SVG)); sfx.play('victory') }
   /** คุยกับชาวบ้านที่กองไฟ */
   const chat = function* (v: Villager): Script {
     const a = tale.cast[v]; a.look(hero.root.position); hero.turn(a.pos); yield .2; const say = (t: string, side?: number) => tale.talk(v, t, side)
@@ -251,7 +251,7 @@ async function start() {
         else if (k === 'ice') { yield* say('ผนึกน้ำแข็งอยู่ทางตะวันออก ดันก้อนน้ำแข็งแล้วมันจะไถลไปจนกว่าจะชน', .8); yield* say('ต้องให้มันไปหยุดบนแท่นทองให้ครบ ระหว่างทางมีกระดานเล็กให้ลองมือก่อน') }
         else { yield* say('ผนึกอัสนีอยู่ทางตะวันตกเฉียงใต้ หัวเสาหายไปสองอัน ฝูงสไลม์คงลากไปทิ้งแถวใต้ป่า', .8); yield* say('ใส่ครบแล้วหมุนเสาให้สายฟ้าวิ่งผ่านทุกต้น ก่อนไปจบที่แก่นตรงกลาง') } }
     } else if (v === 'child') yield* say(save.king ? 'โตขึ้นหนูจะปราบสไลม์ให้ได้แบบพี่เลย!' : 'ราชาสไลม์ชอบขโมยท่าของอัศวินมันมาใช้ หนูแอบเห็นด้วยแหละ!', .8)
-    else if (v === 'lumber') yield* say(save.king ? 'ทางใต้หมอกหนา เดินตามป้ายไปนะท่าน' : 'มีถ่านไฟเก่าซ่อนอยู่ในป่านี้สามแห่ง ลองเดินออกนอกทางดูบ้าง', .8)
+    else if (v === 'lumber') yield* say(save.king ? 'ทางใต้หมอกหนา เดินตามป้ายไปนะท่าน' : 'มีถ่านไฟเก่าซ่อนอยู่ในป่านี้ห้าแห่ง ลองเดินออกนอกทางดูบ้าง', .8)
     else yield* say(save.king ? 'ถึงท่าเรือแล้ว อย่าเชื่อคนที่ไม่มีเงาเชียวนะ' : 'ราชาสไลม์ตัวใหญ่ก็จริง แต่ตอนมันมึนหลังกลิ้งชนขอบลานน่ะ ฟันได้เต็มที่เลย', .8)
   }
   // เซฟจากระบบเก่า (จ่ายถ่านไฟซื้อแต้ม): แต้มที่อัพไว้ยังอยู่ คิดเลเวลจากแต้มนั้น ถ่านไฟที่เหลือกลายเป็น EXP
@@ -399,13 +399,13 @@ async function start() {
     // ---------- จุดโต้ตอบ ----------
     let prompt: [string, string] = ['', '']
     if (story?.on) prompt = story.ask ? ['talk', story.ask] : ['', '']
-    const hearth = lab && zone !== 'camp' ? undefined : zone === 'camp' ? FIRE : zone === 'ruins' ? PYRE : zone === 'forest' ? p.distanceTo(SOUTH_FIRE) < p.distanceTo(WOOD_FIRE) ? SOUTH_FIRE : WOOD_FIRE : undefined, free = !told && !busy && !hero.dead && !menu.front, by = (q: THREE.Vector3, r: number) => Math.hypot(p.x - q.x, p.z - q.z) < r, go = () => hero.state === 'move' && take('use')
+    const hearth = lab && zone !== 'camp' ? undefined : zone === 'camp' ? FIRE : zone === 'ruins' ? PYRE : zone === 'forest' ? HEARTHS.reduce((a, b) => p.distanceTo(b) < p.distanceTo(a) ? b : a) : undefined, free = !told && !busy && !hero.dead && !menu.front, by = (q: THREE.Vector3, r: number) => Math.hypot(p.x - q.x, p.z - q.z) < r, go = () => hero.state === 'move' && take('use')
     if (hearth && !told && !busy && !hero.dead) {
       const nearFire = Math.hypot(p.x - hearth.x, p.z - hearth.z) < 2.7, nearDoor = zone === 'camp' && Math.abs(p.x) < 1.8 && p.z < DOOR_Z + 2.4
       if (hero.sitting) prompt = rested ? ['', ''] : ['sit', '…']
       else if (nearFire) prompt = ['fire', '<kbd>F</kbd>นั่งพักข้างกองไฟ']
       else if (nearDoor) prompt = ['door', '<kbd>F</kbd>เลือกบอส']
-      if (nearFire && !hero.sitting && take('use')) hero.sit(hearth, () => { rested = true; hero.refill(); if (lab) boss.dead = false; boss.reset(); if (!lab) { save.hearth = zone; save.south = hearth === SOUTH_FIRE; writeSave() } if (zone === 'ruins') horde.scatter(haven); if (zone === 'forest') { brood.scatter(woodHaven); wipe() } })
+      if (nearFire && !hero.sitting && take('use')) hero.sit(hearth, () => { rested = true; hero.refill(); if (lab) boss.dead = false; boss.reset(); if (!lab) { save.hearth = zone; save.rest = Math.max(0, HEARTHS.indexOf(hearth)); writeSave() } if (zone === 'ruins') horde.scatter(haven); if (zone === 'forest') { brood.scatter(woodHaven); wipe() } })
       else if (nearDoor && hero.state === 'move' && take('use')) menu.open('pick')
       if (!hero.sitting) rested = false
       if (rested !== gearOpen) { gearOpen = rested; hud.gear(rested ? hero : null) }
@@ -532,7 +532,7 @@ async function start() {
         for (const m of brood.list) if (Math.hypot(m.p.x - p.x, m.p.z - p.z) < 26) L.push({ x: m.p.x, z: m.p.z, icon: 'foe' }); L.push({ x: WOOD_EXIT.x, z: WOOD_EXIT.z, icon: 'exit' })
         for (const q of riddles.pins(p)) L.push({ x: q.x, z: q.z, icon: q.kind, far: riddles.torch > 0 && q.kind === 'torch' }); for (const v of atCamp()) L.push({ ...REST_AT[v] && { x: tale.cast[v].pos.x, z: tale.cast[v].pos.z }, icon: 'folk' })
         for (const k of KINDS) if (!save.keys?.includes(k)) L.push({ x: LAIR[k].x, z: LAIR[k].z, icon: k, far: true }, { ...CAGE[k], icon: 'cage' })
-        L.push({ x: KING_DOOR.x, z: KING_DOOR.z, icon: 'door', far: (save.keys?.length ?? 0) > 2 }, { x: SOUTH_FIRE.x, z: SOUTH_FIRE.z, icon: 'camp', far: true }, { x: WOOD_FIRE.x, z: WOOD_FIRE.z, icon: 'camp', far: true })
+        L.push({ x: KING_DOOR.x, z: KING_DOOR.z, icon: 'door', far: (save.keys?.length ?? 0) > 2 }, ...HEARTHS.map(f => ({ x: f.x, z: f.z, icon: 'camp' as const, far: true })))
       } else L.push({ x: CITY_EXIT.x, z: CITY_EXIT.z, icon: 'exit', far: true }, { x: PYRE.x, z: PYRE.z, icon: 'camp', far: true })
       map.draw(chart, p, cam.yaw, hero.facing, L, t); map.hold(wild ? riddles.torch / riddles.burn : 0, wild ? riddles.held : 0)
     } else { map.draw(undefined, p, 0, 0, [], t); map.hold(0, 0) }
