@@ -18,14 +18,14 @@ export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge
 export const SWORD_SHIELD = {
   guardTime: 2,
   bashDmg: 40, bashSpeed: 14, bashTime: .28, bashRange: 6,
-  slamDmg: 90, slamR: 3.5, slamRange: 9, slamTime: .62, slamHeight: 3.2,
+  slamDmg: 90, slamR: 3.5, slamRange: 9, slamWind: .2, slamTime: .95, slamHeight: 4.2, bashWind: .1,
 }
 /** ค่าตัวเลขของสกิลดาบสองมือ */
 export const GREATSWORD = {
-  spin: { clip: '2H_Melee_Attack_Spin', hits: [[.25, .37], [.42, .54]], end: .6, pitch: .8, dmg: 30, reach: 3, arc: Math.PI } as Swing,
-  heavy: { clip: '2H_Melee_Attack_Chop', hits: [[.4, .53]], end: .64, pitch: .7, dmg: 50, reach: 2.9 } as Swing,
-  heavyHold: .36, heavyMax: 1.5, heavyMin: 50, heavyTop: 120,
-  thrustDmg: 80, thrustSpeed: 22, thrustTime: .32, thrustRange: 8,
+  spin: { clip: 'X_Spin', hits: [[.21, .43], [.45, .69]], end: .88, pitch: .8, dmg: 30, reach: 3, arc: Math.PI } as Swing,
+  heavy: { clip: 'X_Heavy', hits: [[.42, .55]], end: .88, pitch: .7, dmg: 50, reach: 2.9 } as Swing,
+  heavyHold: .32, heavyMax: 1.5, heavyMin: 50, heavyTop: 120,
+  thrustDmg: 80, thrustSpeed: 22, thrustTime: .32, thrustWind: .15, thrustRange: 8,
 }
 
 export const WEAPONS: Record<Weapon['id'], Weapon> = {

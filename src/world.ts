@@ -9,6 +9,16 @@ export const ISLAND_R = 14
 export const FIRE = new THREE.Vector3(0, 0, 0)
 export const DOOR_Z = -9.5
 
+/** แท่นหินที่มีดวงแสงลอยอยู่ แตะเพื่อรับของ */
+export function relic(at: THREE.Vector3, color: number, dot: THREE.Texture) {
+  const root = new THREE.Group(), light = new THREE.Group(), c = new THREE.Color(color); root.position.copy(at)
+  const stone = new THREE.MeshStandardMaterial({ color: 0x8b8f9e, roughness: .9, flatShading: true })
+  for (const [r, h, y] of [[.62, .2, .1], [.44, .5, .42], [.54, .12, .72]]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r * .94, r, h, 8), stone); m.position.y = y; m.castShadow = m.receiveShadow = true; root.add(m) }
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(.17, 0), new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(1.6) })), halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: c, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending }))
+  halo.scale.setScalar(1.5); light.add(gem, halo); root.add(light)
+  return { root, light, at, tick: (t: number) => { light.position.y = 1.25 + Math.sin(t * 1.8) * .09; gem.rotation.y = t * 1.4; halo.scale.setScalar(1.4 + Math.sin(t * 3) * .15) } }
+}
+
 export function buildWorld(models: Record<string, GLTF>) {
   const root = new THREE.Group(), col: Colliders = { circles: [], boxes: [] }, ticks: Tick[] = [], dot = softDot()
   const place = (k: string, x: number, y: number, z: number, ry = 0, s = 1) => { const m = models[k].scene.clone(true); m.position.set(x, y, z); m.rotation.y = ry; m.scale.setScalar(s); m.traverse(c => { if ((c as THREE.Mesh).isMesh) { c.castShadow = c.receiveShadow = true } }); root.add(m); return m }
@@ -50,7 +60,9 @@ export function buildWorld(models: Record<string, GLTF>) {
   col.circles.push([FIRE.x, FIRE.z, 1.15])
 
   // ---------- ของประดับรอบลาน ----------
-  place('barrel_small', -4.6, 0, 3.6, .4); place('chest', 6.2, 0, -3.4, -.6)
+  place('barrel_small', -4.6, 0, 3.6, .4); const box = place('chest', 6.2, 0, -3.4, -.6), lid = box.getObjectByName('chest_lid')!
+  const chest = { at: new THREE.Vector3(6.2, 0, -3.4), set: (open: boolean, dt: number) => { lid.rotation.x += ((open ? -1.9 : 0) - lid.rotation.x) * Math.min(1, 5 * dt) } }
+  const shrine = relic(new THREE.Vector3(.6, 0, 11.7), 0xffe08a, dot); root.add(shrine.root); ticks.push((_, t) => shrine.tick(t)); col.circles.push([.6, 11.7, .6])
   col.circles.push([-4.6, 3.6, .5], [6.2, -3.4, .7])
   for (const [x, z, h] of [[-9.5, 2, 2.6], [9.8, -1, 3.4], [-3, 10.5, 1.8], [7.5, 8.5, 2.2], [-6.6, -6, 3], [6.8, -6.4, 1.6]]) { // เสาหักโผล่จากหญ้า
     const c = place('column', x, -.1, z, hash(x, z) * 6); c.scale.y = h / 4; c.rotation.z = (hash(z, x) - .5) * .18; col.circles.push([x, z, .7])
@@ -70,5 +82,5 @@ export function buildWorld(models: Record<string, GLTF>) {
   ticks.push(floaters(root, 12, 19, 33))
 
   rimAll(root, 0x8fb8ff, 3, .4)
-  return { root, col, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => ticks.forEach(f => f(dt, t)) }
+  return { root, col, chest, shrine, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => ticks.forEach(f => f(dt, t)) }
 }

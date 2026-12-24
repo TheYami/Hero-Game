@@ -3,8 +3,9 @@ import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { held, moveVec, peek, take } from './input.ts'
-import { guardDome, impact, SwordTrail } from './fx.ts'
-import { rimAll } from './look.ts'
+import { bakeMoves, MOVE_NAMES } from './anim.ts'
+import { guardDome, impact, skillFx, SwordTrail } from './fx.ts'
+import { Cape, HeroSkin, ornaments, OUTFITS, type Outfit } from './outfit.ts'
 import { collide, type Colliders } from './island.ts'
 import type { SfxName } from './sfx.ts'
 import { GREATSWORD as GS, SWORD_SHIELD as SS, WEAPON_MESHES, WEAPONS, type SkillKey, type Swing, type Weapon } from './weapons.ts'
@@ -17,7 +18,7 @@ export const STATS = { hp: 100, st: 100, flasks: 3, flaskHeal: 45, stRoll: 22, s
 /** การพุ่งที่ชนแล้วทำดาเมจ (โล่กระแทก / แทงพุ่ง) */
 interface Dash { dmg: number; time: number; stop: boolean; stagger: boolean }
 export interface AimTarget { p: THREE.Vector3; r: number }
-const ONCE = ['Jump_Start', 'Dodge_Forward', '1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', 'Sit_Floor_Down', 'Sit_Floor_StandUp', 'Hit_A', 'Death_A', 'Use_Item', 'Block', 'Block_Hit', 'Block_Attack', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Spin', '2H_Melee_Attack_Stab']
+const ONCE = ['Jump_Start', 'Dodge_Forward', '1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', 'Sit_Floor_Down', 'Sit_Floor_StandUp', 'Hit_A', 'Death_A', 'Use_Item', 'Block', 'Block_Hit', 'Block_Attack', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Spin', '2H_Melee_Attack_Stab', ...MOVE_NAMES]
 
 export class Player {
   root = new THREE.Group(); vel = new THREE.Vector3(); state: State = 'move'; grounded = true; blob: THREE.Mesh
@@ -34,12 +35,21 @@ export class Player {
   bashId = 0
   /** ลงพื้นจากกระโดดฟาด: ตำแหน่งที่ฟาด */
   onSlam: (at: THREE.Vector3) => void = () => {}
+  /** สั่นกล้อง */
+  onQuake: (v: number) => void = () => {}
   /** การพุ่งที่กำลังทำ */
   dash: Dash = { dmg: 0, time: 0, stop: true, stagger: false }
   private bashT = 0; private leapFrom = new THREE.Vector3(); private leapTo = new THREE.Vector3(); private leapT = 0
   /** เรียกเมื่อต้องเล่นเสียง */
   onSfx: (n: SfxName, pitch?: number) => void = () => {}
   private stepDist = 0
+  /** ชุดที่สวม */
+  outfit: Outfit = OUTFITS.wanderer; skin: HeroSkin; cape: Cape; private deco: THREE.Object3D[] = []
+  /** เงาตามตัวตอนพุ่ง/กระโดด */
+  ghosts = new THREE.Group(); private ghostList: { root: THREE.Object3D; nodes: THREE.Object3D[]; t: number }[] = []; private nodes: THREE.Object3D[] = []; private ghostMat: THREE.ShaderMaterial[] = []; private ghostT = 0; private gi = 0
+  /** มุมกล้องกว้างขึ้นตอนใช้สกิล (องศา) main.ts เป็นคนอ่าน */
+  fov = 0
+  private flask = new THREE.Group(); private liquid!: THREE.Mesh; private struck = false; private vfx = 0
   /** เส้นดาบและโดมโล่ */
   trail = new SwordTrail(); private dome = guardDome(); private blade?: { o: THREE.Object3D; a: THREE.Vector3; b: THREE.Vector3 }
   /** เป้าที่เล็งช่วยตอนฟัน (บอส ร่างแยก) */
@@ -55,15 +65,52 @@ export class Player {
   private inv = 0; private stDelay = 0; private healed = false; private rollT = 0
   constructor(g: GLTF) {
     const m = this.model = SkeletonUtils.clone(g.scene); m.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true } })
-    rimAll(m, 0xa8c8ff, 2.6, .7); m.scale.setScalar(.72); this.root.add(m, this.dome.mesh)
+    // ท่าใหม่ต้องอบตอนกระดูกยังอยู่ท่าตั้งต้น
+    const moves = bakeMoves(m); this.makeGhosts(g.scene)
+    let base!: THREE.MeshStandardMaterial; m.traverse(o => { const x = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; if (x?.map) base ??= x })
+    this.skin = new HeroSkin(base); m.traverse(o => { const x = o as THREE.Mesh; if (x.isMesh) x.material = WEAPON_MESHES.includes(o.name) ? this.skin.blade : this.skin.body })
+    m.getObjectByName('Knight_Cape')!.visible = false; this.cape = new Cape(m); this.makeFlask(); m.scale.setScalar(.72); this.root.add(m, this.dome.mesh)
     // เงาวงกลมใต้เท้า ช่วยกะระยะตอนกระโดดแบบเกมแพลตฟอร์ม
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(.42, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false })); this.blob.rotation.x = -Math.PI / 2
     this.mixer = new THREE.AnimationMixer(m)
-    for (const c of g.animations) this.acts.set(c.name, this.mixer.clipAction(c))
+    for (const c of [...g.animations, ...moves]) this.acts.set(c.name, this.mixer.clipAction(c))
     for (const k of ONCE) { const a = this.acts.get(k); if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true } }
-    this.setWeapon(WEAPONS.swordShield)
+    this.setWeapon(WEAPONS.swordShield); this.wear(OUTFITS.wanderer)
     this.play('Idle', 0)
   }
+  /** สวมชุด: สีเกราะ ของประดับ ผ้าคลุม และสีเอฟเฟกต์สกิล */
+  wear(o: Outfit) {
+    this.outfit = o; this.skin.wear(o); this.cape.wear(o); this.dome.color.set(o.accent)
+    for (const d of this.deco) { d.removeFromParent(); d.traverse(x => { const y = x as THREE.Mesh; if (y.isMesh) { y.geometry.dispose(); (y.material as THREE.Material).dispose() } }) }
+    const d = ornaments(o); this.model.getObjectByName('Knight_Helmet')!.add(d.head); this.model.getObjectByName('upperarmr')!.add(d.r); this.model.getObjectByName('upperarml')!.add(d.l); this.deco = [d.head, d.r, d.l]
+    for (const m of this.ghostMat) m.uniforms.uC.value.set(o.accent)
+  }
+  private makeFlask() {
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0xffe0b0, roughness: .05, clearcoat: 1, transparent: true, opacity: .5, depthWrite: false }), f = this.flask
+    this.liquid = new THREE.Mesh(new THREE.SphereGeometry(.105, 20, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, .7, .16) })); this.liquid.position.y = .04
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(.135, 24, 16), glass), neck = new THREE.Mesh(new THREE.CylinderGeometry(.045, .06, .16, 14), glass), lip = new THREE.Mesh(new THREE.TorusGeometry(.05, .016, 8, 18), new THREE.MeshStandardMaterial({ color: 0xffd070, metalness: 1, roughness: .3 }))
+    bulb.position.y = .04; neck.position.y = .22; lip.position.y = .3; lip.rotation.x = Math.PI / 2; f.add(this.liquid, bulb, neck, lip); f.visible = false; f.scale.setScalar(1.6); f.position.y = -.2; this.model.getObjectByName('handslotr')!.add(f)
+  }
+  private makeGhosts(src: THREE.Object3D) {
+    for (let i = 0; i < 6; i++) {
+      const mat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uC: { value: new THREE.Color() }, uA: { value: 0 } },
+        vertexShader: '#include <common>\n#include <skinning_pars_vertex>\nvarying float vF; void main(){\n#include <beginnormal_vertex>\n#include <skinbase_vertex>\n#include <skinnormal_vertex>\n#include <begin_vertex>\n#include <skinning_vertex>\n vec4 mv = modelViewMatrix * vec4(transformed, 1.); vec3 n = normalize(normalMatrix * objectNormal); vF = pow(clamp(1. - abs(dot(n, normalize(-mv.xyz))), 0., 1.), 2.2); gl_Position = projectionMatrix * mv; }',
+        fragmentShader: 'varying float vF; uniform vec3 uC; uniform float uA; void main(){ gl_FragColor = vec4(uC * (vF * .9 + .06) * uA, 1.); }',
+      })
+      const root = SkeletonUtils.clone(src), nodes: THREE.Object3D[] = []; root.scale.setScalar(.72); root.traverse(o => { nodes.push(o); const x = o as THREE.Mesh; if (x.isMesh) { x.material = mat; x.frustumCulled = false } }); root.visible = false
+      this.ghostMat.push(mat); this.ghostList.push({ root, nodes, t: 9 }); this.ghosts.add(root)
+    }
+    this.model.traverse(o => { this.nodes.push(o) })
+  }
+  /** ทิ้งเงาตัวเองไว้ตรงนี้หนึ่งร่าง */
+  private ghost() {
+    const g = this.ghostList[this.gi = (this.gi + 1) % this.ghostList.length]; g.t = 0; g.root.position.copy(this.root.position); g.root.rotation.y = this.root.rotation.y
+    this.nodes.forEach((n, i) => { const o = g.nodes[i]; if (i) { o.position.copy(n.position); o.quaternion.copy(n.quaternion) } o.visible = n.visible || !i })
+    g.root.visible = true
+  }
+  /** วาดทุกอย่างหนึ่งครั้งตอนโหลด เพื่อเตรียม shader */
+  warm(v: boolean) { this.flask.visible = v; for (const g of this.ghostList) g.root.visible = v; this.dome.mesh.visible = this.trail.mesh.visible = this.trail.glow.visible = v; skillFx.warm(v) }
   /** สวมอาวุธ: โชว์ชิ้นส่วนในมือตามอาวุธ คูลดาวน์เริ่มใหม่ */
   setWeapon(w: Weapon) {
     this.weapon = w; this.combo = 0; this.cd = { q: 0, e: 0, r: 0 }; this.guardT = 0
@@ -98,9 +145,13 @@ export class Player {
   get charge() { return this.charging ? Math.min(1, this.holdT / GS.heavyMax) : 0 }
   get facing() { return this.face }
   /** ช่วงที่โล่พุ่งกระแทกโดนได้ */
-  get bashing() { return this.state === 'bash' && this.bashT < this.dash.time + .05 }
+  get bashing() { return this.dashing && this.bashT >= 0 }
+  /** รวมจังหวะง้างก่อนพุ่ง (อมตะ) */
+  private get dashing() { return this.state === 'bash' && this.bashT < this.dash.time + .05 }
   /** บอสโดนกระแทกแล้ว: หยุดพุ่ง เด้งถอยนิดหน่อย */
-  bashHit() { if (!this.dash.stop) return; this.bashT = 1; this.vel.x *= -.25; this.vel.z *= -.25 }
+  bashHit() { if (!this.dash.stop) return; this.bashT = 1; this.vel.x *= -.25; this.vel.z *= -.25; if (this.cur) this.cur.time = Math.max(this.cur.time, .36); this.fov = 7; const f = this.front(.9, .9); skillFx.ring(f, this.face, 2.6, this.outfit.accent); skillFx.motes(f, 26, this.outfit.accent, 7, .2, .6, -1); skillFx.flash(f, this.outfit.accent, 14) }
+  /** จุดหน้าตัว */
+  private front(d: number, y: number) { return this.root.position.clone().add(new THREE.Vector3(Math.sin(this.face) * d, y, Math.cos(this.face) * d)) }
 
   place(p: THREE.Vector3, face: number) { this.root.position.copy(p); this.face = face; this.root.rotation.y = face; this.vel.set(0, 0, 0) }
   /** ฟื้นที่กองไฟ: เลือด สตามินา ยา เต็ม */
@@ -117,7 +168,7 @@ export class Player {
   /** โดนโจมตี: คืน true ถ้าโดนจริง (กลิ้งช่วงต้นหรือเพิ่งโดนตีจะไม่โดน) */
   hurt(dmg: number, from: THREE.Vector3, knock = 7) {
     if (this.state === 'dead' || this.inv > 0 || (this.state === 'roll' && this.rollT < STATS.rollInvuln)) return false
-    if (this.state === 'leap' || this.bashing) return false // ลอยอยู่หรือกำลังพุ่งกระแทก ไม่โดน
+    if (this.state === 'leap' || this.dashing) return false // ลอยอยู่หรือกำลังพุ่งกระแทก ไม่โดน
     if (this.guardT > 0) { // ยกโล่กันไว้: ไม่เสียเลือด ถอยนิดหน่อย โล่หมดฤทธิ์
       this.guardT = 0; this.inv = .3; this.state = 'block'; this.timer = .4
       const dx = this.root.position.x - from.x, dz = this.root.position.z - from.z, d = Math.hypot(dx, dz) || 1
@@ -147,34 +198,42 @@ export class Player {
     else if (this.state === 'hurt') { if (this.grounded) damp(.02); if (this.timer <= 0) this.state = 'move' }
     else if (this.state === 'heal') {
       damp(.001)
-      if (!this.healed && this.timer < this.dur * .45) { this.healed = true; this.hp = Math.min(STATS.hp, this.hp + STATS.flaskHeal); this.onSfx('heal') }
+      const hk = 1 - this.timer / this.dur; this.liquid.scale.setScalar(THREE.MathUtils.clamp(1 - (hk - .42) / .26, .01, 1)); this.vfx -= dt
+      if (hk > .4 && this.vfx <= 0) { this.vfx = .05; const a = hk * 26; skillFx.motes(p.clone().add(new THREE.Vector3(Math.cos(a) * .6, .1 + (hk - .4) * 1.6, Math.sin(a) * .6)), 2, 0xffa040, .4, .06, .9, 1) }
+      if (!this.healed && this.timer < this.dur * .45) { this.healed = true; skillFx.motes(p.clone().setY(.8), 30, 0xffb050, 2.2, .4, 1.1, 1.6); skillFx.flash(p, 0xff9a40, 9); skillFx.pulse(p, 1.7, 0xffa040); this.hp = Math.min(STATS.hp, this.hp + STATS.flaskHeal); this.onSfx('heal') }
       if (this.timer <= 0) this.state = 'move'
     }
     else if (this.state === 'roll') { this.rollT += dt; if (this.timer <= 0) this.state = 'move'; else damp(.25) }
     else if (this.state === 'guard') {
       damp(.0005)
-      if (this.cur === this.acts.get('Block') && this.timer < SS.guardTime - .35) this.play('Blocking', .15)
       if (mv.len > .05) this.face = this.moveFace(mv, camYaw); else lockFace()
       // ลดโล่: หมดเวลา หรือกดกลิ้ง/กระโดด/ฟัน/สกิลอื่น
       if (this.guardT <= 0 || peek('roll') || peek('jump') || peek('attack') || peek('skillE') || peek('skillR')) { this.guardT = 0; this.state = 'move' }
     }
     else if (this.state === 'block') { damp(.01); if (this.timer <= 0) this.state = 'move' }
     else if (this.state === 'bash') {
-      this.bashT += dt
+      const wind = this.bashT < 0; this.bashT += dt
+      if (wind && this.bashT < 0) { damp(.0001); if (aim) lockFace() }
+      else if (wind) { // จบจังหวะง้าง: ทะยานออก
+        const s = this.dash.stop ? SS.bashSpeed : GS.thrustSpeed; this.vel.set(Math.sin(this.face) * s, 0, Math.cos(this.face) * s); this.fov = this.dash.stop ? 6 : 10
+        this.onSfx('dash', this.dash.stop ? .9 : 1.2); skillFx.ring(this.front(.2, .8), this.face, this.dash.stop ? 1.8 : 2.4, this.outfit.accent); impact.dust(p, 10, 3, .7)
+      }
       if (this.bashT >= this.dash.time) damp(.0005)
-      if (this.timer <= 0) this.state = 'move'
+      if (this.timer <= 0 || (this.bashT > this.dash.time + .12 && (peek('roll') || peek('jump')))) this.state = 'move'
     }
     else if (this.state === 'leap') {
       // โค้งกระโดดไปจุดหมาย ควบคุมตำแหน่งเอง ไม่ใช้แรงโน้มถ่วง
-      this.leapT += dt; const k = Math.min(1, this.leapT / SS.slamTime)
-      p.lerpVectors(this.leapFrom, this.leapTo, k); p.y = 4 * SS.slamHeight * k * (1 - k); this.vel.set(0, 0, 0)
-      if (k >= 1) {
-        p.y = 0; this.grounded = true; this.state = 'slam'; this.timer = .5
-        const a = this.play('1H_Melee_Attack_Chop', .04, 1.3, true); if (a) a.time = this.clipLen('1H_Melee_Attack_Chop') * .45
-        this.onSfx('slam'); this.onSlam(p.clone())
+      // ย่อเก็บแรงบนพื้นก่อน แล้วพุ่งขึ้น ค้างกลางอากาศครู่หนึ่ง ก่อนดิ่งปักลงเร็ว
+      const before = this.leapT; this.leapT += dt; const u = THREE.MathUtils.clamp((this.leapT - SS.slamWind) / (SS.slamTime - SS.slamWind), 0, 1), top = .62
+      if (before < SS.slamWind && this.leapT >= SS.slamWind) { this.onSfx('jump', .8); this.fov = 6; impact.dust(p, 14, 3.5, .8); skillFx.pulse(p, 1.8, this.outfit.accent) }
+      const go = Math.min(1, u / .85); p.lerpVectors(this.leapFrom, this.leapTo, go * go * (3 - 2 * go)); p.y = SS.slamHeight * (u < top ? 1 - (1 - u / top) ** 2 : 1 - ((u - top) / (1 - top)) ** 2.6); this.vel.set(0, 0, 0)
+      if (u >= 1) {
+        p.y = 0; this.grounded = true; this.state = 'slam'; this.timer = .72; this.fov = 11
+        this.play('X_Plant', .02, 1, true); this.onSfx('slam'); this.onSfx('boom', 1.3)
+        skillFx.slam(this.front(.45, 0), SS.slamR, this.outfit.accent, 1.2); this.onSlam(p.clone())
       }
     }
-    else if (this.state === 'slam') { damp(.001); if (this.timer <= 0) this.state = 'move' }
+    else if (this.state === 'slam') { damp(.001); if (this.timer <= 0 || (this.timer < .38 && (peek('roll') || peek('jump')))) this.state = 'move' }
     else if (this.state === 'attack') {
       damp(.004)
       // ฟันหนักชาร์จ: ปล่อยปุ่ม (หรือชาร์จเต็ม) แล้วค่อยฟาด ดาเมจตามเวลาที่ค้าง
@@ -183,13 +242,17 @@ export class Player {
         if (this.holdT === 0) this.onSfx('chargeUp', 1.4)
         this.holdT += dt; this.dmgNow = Math.round(GS.heavyMin + (GS.heavyTop - GS.heavyMin) * this.charge)
         if (mv.len > .05) this.face = this.moveFace(mv, camYaw); else lockFace()
-        this.cur?.setEffectiveTimeScale(0)
+        this.cur?.setEffectiveTimeScale(0); this.vfx -= dt
+        if (this.vfx <= 0 && this.blade) { this.vfx = .05; const b = this.blade.o.localToWorld(this.blade.b.clone()); skillFx.motes(b, 1 + Math.round(this.charge * 3), this.outfit.accent, .8, .5 + this.charge * .4, .5, 1); if (this.charge >= 1) impact.dust(p, 1, 2, .4) }
       } else { this.atkT += dt; this.cur?.setEffectiveTimeScale(this.atkSpeed) }
       const k = this.atkK, hits = this.sw.hits, last = hits[hits.length - 1][1]
       if (this.atkCombo && take('attack', 700)) this.queued = true // กดล่วงหน้าได้ ต่อคอมโบเมื่อดาบฟาดจบ
       if (k < hits[0][0] && (aim || this.aimTarget)) { const a = aim ?? this.aimTarget!.p; this.face = Math.atan2(a.x - p.x, a.z - p.z) } // หันตามเป้าระหว่างง้าง
       if (this.hitIdx < hits.length - 1 && k > hits[this.hitIdx][1]) { this.hitIdx++; this.swingId++; this.sounded = false } // ท่าที่โดนหลายครั้ง
       if (!this.sounded && k >= hits[this.hitIdx][0]) { this.sounded = true; this.onSfx('swing', this.sw.pitch) }
+      if (this.sw === GS.heavy && !this.struck && k >= .5) { // ดาบจมพื้น
+        this.struck = true; const c = this.charge, at = this.front(2, 0); skillFx.slam(at, 1.7 + c * 1.6, this.outfit.accent, .6 + c * .7); this.fov = 4 + c * 8; this.onSfx('slam', 1.25 - c * .3); this.onQuake(.25 + c * .4)
+      }
       if (this.atkCombo && k >= last && this.queued && this.combo < this.weapon.combo.length && this.st > 0) this.swing(mv.len > .05 ? this.moveFace(mv, camYaw) : undefined, aim)
       else if (k >= last && (peek('roll') || peek('jump') || peek('skillQ') || peek('skillE') || peek('skillR'))) this.endAttack() // ยกเลิกท่าหลังดาบฟาดได้
       else if (k >= this.sw.end) this.endAttack()
@@ -211,7 +274,7 @@ export class Player {
       else if (this.grounded && this.cd.q <= 0 && take('skillQ')) this.skill('q', mv.len > .05 ? this.face : undefined, aim)
       else if (this.grounded && this.cd.e <= 0 && take('skillE')) this.skill('e', mv.len > .05 ? this.face : undefined, aim)
       else if (this.grounded && this.cd.r <= 0 && take('skillR')) this.skill('r', mv.len > .05 ? this.face : undefined, aim)
-      else if (this.grounded && this.flasks > 0 && this.hp < STATS.hp && take('heal')) { this.flasks--; this.state = 'heal'; this.healed = false; this.dur = this.timer = 1.1; this.play('Use_Item', .1, 1.1, true) }
+      else if (this.grounded && this.flasks > 0 && this.hp < STATS.hp && take('heal')) { this.flasks--; this.state = 'heal'; this.healed = false; this.dur = this.timer = 1.1; this.vfx = 0; this.play('X_Drink', .08, 1.18, true); this.onSfx('sit', 1.6) }
       else if (this.grounded) { const h = Math.hypot(this.vel.x, this.vel.z); this.play(h > 4.4 ? 'Running_A' : h > .5 ? 'Walking_A' : this.weapon.idle, .2, h > 4.4 ? 1 : Math.max(.7, h / WALK)) }
       else if (this.vel.y < 0) this.play('Jump_Idle', .25)
     }
@@ -235,12 +298,24 @@ export class Player {
   private effects(dt: number) {
     const p = this.root.position; this.dome.tick(dt, this.guardT > 0 || this.state === 'block')
     if (this.blade) {
-      this.blade.o.updateWorldMatrix(true, false); const a = this.blade.o.localToWorld(this.blade.a.clone()), b = this.blade.o.localToWorld(this.blade.b.clone()), h = this.sw.hits[this.hitIdx], k = this.atkK, gs = this.weapon.id === 'greatsword'
+      this.blade.o.updateWorldMatrix(true, false); const a = this.blade.o.localToWorld(this.blade.a.clone()), b = this.blade.o.localToWorld(this.blade.b.clone()), h = this.sw.hits[this.hitIdx], k = this.atkK
       // เริ่มเส้นก่อนช่วงโดนนิดหน่อย ให้โค้งเต็มวง
-      const on = (this.state === 'attack' && !this.holding && k > h[0] - .06 && k < h[1] + .04) || (this.state === 'bash' && !this.dash.stop && this.bashing) || this.state === 'slam' && this.timer > .35
-      this.trail.update(dt, a, b, on, this.charge > .5 ? 0xff7a20 : gs ? 0xffb860 : 0x7ec4ff)
+      const on = (this.state === 'attack' && !this.holding && k > h[0] - .06 && k < h[1] + .04) || (this.state === 'bash' && !this.dash.stop && this.bashing) || (this.state === 'leap' && this.leapT > SS.slamTime * .68)
+      this.trail.update(dt, a, b, on, this.outfit.accent)
       const g = this.trail.glow; g.visible = this.state === 'attack' && this.charging && this.charge > .02 && !(this.released && k > h[1]); if (g.visible) { g.position.copy(b); g.scale.setScalar((.5 + this.charge * 1.9) * (1 + Math.sin(this.holdT * 40) * .12)); (g.material as THREE.SpriteMaterial).rotation = this.holdT * 3 }
     }
+    // แสงใบดาบ เงาตามตัว พายุหมุน กรวยพุ่ง
+    const skill = this.state === 'leap' || this.dashing || (this.state === 'slam' && this.timer > .3) || (this.state === 'attack' && !this.atkCombo), acc = this.outfit.accent, kk = this.atkK
+    this.skin.glow.value.lerp(new THREE.Color(acc).multiplyScalar(skill ? this.charging ? .25 + this.charge * 1.3 : .9 : 0), Math.min(1, 12 * dt)); this.skin.u.uTime.value += dt; this.trail.glow.material.color.set(acc)
+    const spinning = this.state === 'attack' && this.sw === GS.spin && kk > .2 && kk < .7
+    skillFx.spin(spinning, p, acc); skillFx.dash(this.bashing && this.bashT < this.dash.time, p, this.face, acc, this.dash.stop ? 1.25 : .75)
+    this.ghostT -= dt; const air = this.state === 'leap' && this.leapT > SS.slamWind
+    if ((this.bashing || air || spinning) && this.ghostT <= 0) { this.ghostT = .055; this.ghost(); if (this.bashing || air) skillFx.motes(p.clone().setY(p.y + .8), 3, acc, .6, .35, .5, .3) }
+    this.ghostList.forEach((g, i) => { g.t += dt; const a = Math.max(0, 1 - g.t / .32); this.ghostMat[i].uniforms.uA.value = a * .6; g.root.visible = a > 0 })
+    this.fov = Math.max(0, this.fov - this.fov * 6 * dt)
+    // ขวดยาในมือแทนดาบตอนดื่ม
+    const drink = this.state === 'heal'; if (drink !== this.flask.visible) { this.flask.visible = drink; const w = this.model.getObjectByName(this.weapon.show[0]); if (w) w.visible = !drink }
+    this.cape.mesh.visible = this.root.visible; this.cape.update(dt)
     this.grass -= dt
     if (this.grounded && this.grass <= 0 && (this.state === 'roll' || this.bashing)) { this.grass = .05; impact.dust(p, 2, 1.2, .5) }
   }
@@ -264,17 +339,15 @@ export class Player {
   }
   // ---------- สกิลดาบสองมือ ----------
   /** Q หมุนดาบรอบตัว 2 รอบ (โดนรอบทิศ) */
-  private spin() { this.startSwing(GS.spin, 1.3, false); this.vel.set(0, 0, 0) }
+  private spin() { this.startSwing(GS.spin, 1.15, false); this.fov = 7; this.vel.set(0, 0, 0) }
   /** E ฟันหนัก: กดค้างค้างท่าง้าง ปล่อยแล้วฟาด */
   private heavy(want?: number, aim?: THREE.Vector3) { this.aimAt(want, aim, 4); this.startSwing(GS.heavy, 1.1, false); this.charging = true; this.released = false; this.holdT = 0; this.vel.set(0, 0, 0) }
   /** R แทงพุ่งทะลุ */
   private thrust(want?: number, aim?: THREE.Vector3) {
     this.aimAt(want, aim, GS.thrustRange)
     this.dash = { dmg: GS.thrustDmg, time: GS.thrustTime, stop: false, stagger: false }
-    this.state = 'bash'; this.bashT = 0; this.bashId++; this.timer = .6
-    this.vel.set(Math.sin(this.face) * GS.thrustSpeed, 0, Math.cos(this.face) * GS.thrustSpeed)
-    const a = this.play('2H_Melee_Attack_Stab', .05, 1.2, true); if (a) a.time = this.clipLen('2H_Melee_Attack_Stab') * .18
-    this.onSfx('dash', 1.2)
+    this.state = 'bash'; this.bashT = -GS.thrustWind; this.bashId++; this.timer = .82; this.vel.set(0, 0, 0)
+    this.play('X_Thrust', .04, 1, true); this.onSfx('guard', .8)
   }
   /** หันหาเป้า: ล็อกอยู่ > เป้าใกล้สุดในระยะ > ทิศที่กด */
   private aimAt(want: number | undefined, lock: THREE.Vector3 | undefined, range: number) {
@@ -284,7 +357,7 @@ export class Player {
   }
   /** เริ่มท่าฟัน (ทั้งคอมโบและท่าสกิล) */
   private startSwing(sw: Swing, speed: number, combo: boolean) {
-    this.sw = sw; this.atkSpeed = speed; this.atkCombo = combo; this.hitIdx = 0; this.dmgNow = sw.dmg; this.charging = false; this.released = true
+    this.sw = sw; this.atkSpeed = speed; this.atkCombo = combo; this.hitIdx = 0; this.dmgNow = sw.dmg; this.struck = false; this.charging = false; this.released = true
     this.swingId++; this.state = 'attack'; this.queued = false; this.sounded = false; this.atkT = 0; this.atkLen = this.clipLen(sw.clip)
     this.play(sw.clip, .05, speed, true)
   }
@@ -292,15 +365,14 @@ export class Player {
   /** Q ยกโล่ */
   private guard() {
     this.state = 'guard'; this.guardT = this.timer = SS.guardTime
-    this.play('Block', .08, 1.6, true); this.onSfx('guard')
+    this.play('X_Guard', .05, 1, true); this.onSfx('guard'); impact.dust(this.root.position, 6, 1.6, .4); skillFx.ring(this.front(.6, .8), this.face, 1.5, this.outfit.accent)
   }
   /** E พุ่งกระแทกโล่ไปทางเป้า */
   private bash(want?: number, lock?: THREE.Vector3) {
     this.aimAt(want, lock, SS.bashRange)
     this.dash = { dmg: SS.bashDmg, time: SS.bashTime, stop: true, stagger: true }
-    this.state = 'bash'; this.bashT = 0; this.bashId++; this.timer = .55
-    this.vel.set(Math.sin(this.face) * SS.bashSpeed, 0, Math.cos(this.face) * SS.bashSpeed)
-    this.play('Block_Attack', .05, 1.7, true); this.onSfx('roll', .8)
+    this.state = 'bash'; this.bashT = -SS.bashWind; this.bashId++; this.timer = .62; this.vel.set(0, 0, 0)
+    this.play('X_Bash', .04, 1, true); this.onSfx('guard', .8)
   }
   /** R กระโดดไปหาเป้า (ล็อก > ใกล้สุดในระยะ > ข้างหน้า) แล้วฟาดพื้น */
   private leap(want?: number, lock?: THREE.Vector3) {
@@ -311,7 +383,7 @@ export class Player {
     const dist = a ? THREE.MathUtils.clamp(Math.hypot(a.x - p.x, a.z - p.z) - r - .5, 0, SS.slamRange) : 5
     this.leapFrom.copy(p).setY(0); this.leapTo.copy(p).setY(0).addScaledVector(dir, dist); this.leapT = 0
     this.state = 'leap'; this.grounded = false; this.vel.set(0, 0, 0)
-    this.play('Jump_Idle', .08, 1, true); this.onSfx('jump', .8)
+    this.play('X_Leap', .04, 1, true); this.onSfx('guard', .7)
   }
   private swing(want?: number, lock?: THREE.Vector3) {
     const p = this.root.position, w = this.weapon, sw = w.combo[this.combo % w.combo.length]

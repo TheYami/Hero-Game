@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { floaters, hash, makeIsland, noise, type Colliders, type Tick } from './island.ts'
 import { Grove, rock } from './nature.ts'
 import { rimAll, softDot } from './look.ts'
+import { relic } from './world.ts'
 
 export const ARENA_R = 17.5
 export const GATE = new THREE.Vector3(0, 0, 18.4)
@@ -65,7 +66,10 @@ export function buildArena() {
   const flies = new THREE.Points(fgeo, new THREE.PointsMaterial({ map: softDot(), color: 0xd8ff8a, size: .35, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); root.add(flies)
   ticks.push((_, t) => { seeds.forEach(([a, r, y, s], k) => fp.set([Math.sin(a + t * .05) * r + Math.sin(t * .7 + s) * .6, y + Math.sin(t * 1.3 + s) * .3, Math.cos(a + t * .05) * r + Math.cos(t * .5 + s) * .6], k * 3)); fgeo.attributes.position.needsUpdate = true })
 
+  // ถ่านไฟที่บอสทิ้งไว้ โผล่หลังปราบได้
+  const reward = relic(new THREE.Vector3(0, 0, 0), 0xff7a26, softDot()); reward.root.visible = false; root.add(reward.root); ticks.push((_, t) => reward.tick(t))
+
   ticks.push(floaters(root, 14, 30, 44, 5))
   rimAll(root, 0xbfe0ff, 3, .3)
-  return { root, col, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => ticks.forEach(f => f(dt, t)), setGateOpen: (v: boolean) => { fogMat.uniforms.uOpen.value = v ? 1 : 0 } }
+  return { root, col, reward, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => ticks.forEach(f => f(dt, t)), setGateOpen: (v: boolean) => { fogMat.uniforms.uOpen.value = v ? 1 : 0 } }
 }

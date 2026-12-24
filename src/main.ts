@@ -10,9 +10,10 @@ import { ARENA_SPAWN, buildArena, GATE } from './arena.ts'
 import { BOSS_NAME, KingSlime } from './boss.ts'
 import { Hud } from './hud.ts'
 import { bindInput, camKeys, look, pollPad, take } from './input.ts'
-import { impact } from './fx.ts'
+import { impact, skillFx } from './fx.ts'
 import { GRADE, MOODS, sky } from './look.ts'
 import { press, setGrassDensity, wind } from './nature.ts'
+import { OUTFITS, type OutfitId } from './outfit.ts'
 import { Player } from './player.ts'
 import { Sfx } from './sfx.ts'
 import { buildWorld, DOOR_Z, FIRE } from './world.ts'
@@ -43,7 +44,7 @@ const loader = new GLTFLoader(manager)
 const load = (u: string) => loader.loadAsync(u)
 
 const SAVE_KEY = 'hero3d-save'
-const save: { slimeDead?: boolean; weapon?: Weapon['id'] } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
+const save: { slimeDead?: boolean; weapon?: Weapon['id']; outfit?: OutfitId; outfits?: OutfitId[] } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
 const writeSave = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save))
 
 type Zone = 'camp' | 'arena'
@@ -54,11 +55,27 @@ async function start() {
   const [knight, ...props] = await Promise.all([load('models/Knight.glb'), ...MODELS.map(m => load(`models/dungeon/${m}.glb`))])
   const models: Record<string, GLTF> = Object.fromEntries(MODELS.map((m, i) => [m, props[i]]))
   const world = buildWorld(models), arena = buildArena(); scene.add(world.root, arena.root)
-  const hero = new Player(knight); scene.add(hero.root, hero.blob, hero.trail.mesh, hero.trail.glow, impact.root); hero.setWeapon(WEAPONS[save.weapon ?? 'swordShield'] ?? WEAPONS.swordShield)
+  const hero = new Player(knight); scene.add(hero.root, hero.blob, hero.trail.mesh, hero.trail.glow, impact.root, skillFx.root, hero.ghosts, hero.cape.mesh); hero.setWeapon(WEAPONS[save.weapon ?? 'swordShield'] ?? WEAPONS.swordShield)
   const boss = new KingSlime(hero); boss.dead = !!save.slimeDead; boss.reset(); arena.root.add(boss.root, boss.fx)
   const hud = new Hud(BOSS_NAME), sfx = new Sfx()
   // สลับอาวุธที่หน้าต่างอุปกรณ์ข้างกองไฟ จำไว้ในเซฟ
   hud.onPickWeapon = w => { hero.setWeapon(w); save.weapon = w.id; writeSave(); sfx.play('guard') }
+  // ชุดที่หาเจอแล้ว สวมที่หน้าต่างเดียวกัน
+  const owned = new Set<OutfitId>(['wanderer', ...(save.outfits ?? []).filter(id => id in OUTFITS)])
+  hero.wear(OUTFITS[save.outfit && owned.has(save.outfit) ? save.outfit : 'wanderer']); hud.owned = owned
+  const wear = (id: OutfitId) => {
+    const o = OUTFITS[id]; hero.wear(o); save.outfit = id; writeSave()
+    const p = hero.root.position; skillFx.motes(p.clone().setY(.8), 40, o.accent, 3, .5, 1, 1.5); skillFx.pulse(p, 2, o.accent); skillFx.flash(p, o.accent, 9)
+  }
+  hud.onPickOutfit = o => { wear(o.id); sfx.play('guard') }
+  /** ได้ชุดใหม่: เก็บลงเซฟ สวมให้ทันที และขึ้นการ์ดชื่อชุด */
+  const giveOutfit = (id: OutfitId) => { if (owned.has(id)) return; owned.add(id); save.outfits = [...owned]; wear(id); hud.loot(OUTFITS[id]); sfx.play('victory') }
+  /** จุดที่มีชุดให้เก็บในแต่ละฉาก */
+  const finds: { zone: Zone; at: THREE.Vector3; r: number; id: OutfitId; text: string; when?: () => boolean; show?: (there: boolean, dt: number) => void }[] = [
+    { zone: 'camp', at: world.chest.at, r: 1.9, id: 'shadow', text: 'เปิดหีบ', show: (there, dt) => world.chest.set(!there, dt) },
+    { zone: 'camp', at: world.shrine.at, r: 2, id: 'holy', text: 'แตะแสง', show: there => { world.shrine.light.visible = there } },
+    { zone: 'arena', at: arena.reward.at, r: 2.2, id: 'ember', text: 'หยิบถ่านไฟ', when: () => boss.dead, show: there => { arena.reward.root.visible = there } },
+  ]
   for (const ev of ['keydown', 'pointerdown', 'gamepadconnected']) addEventListener(ev, () => sfx.unlock())
   hero.onSfx = (n, pitch) => sfx.play(n, { pos: hero.root.position, pitch })
   boss.onSfx = (n, at, vol, pitch) => sfx.play(n, { pos: at, vol, pitch })
@@ -73,11 +90,16 @@ async function start() {
   let zone: Zone = 'camp', started = false, rested = false, gearOpen = false, locked = false, busy = false, deathT = -1
   boss.onShake = v => { cam.shake = Math.max(cam.shake, v) }
   // ฟันโดน: หยุดจังหวะสั้น ๆ กับกล้องสะเทือนนิด ให้รู้ว่าโดนจริง
-  let hitstop = 0
-  boss.onHit = () => { hitstop = .07; cam.shake = Math.max(cam.shake, .18) }
+  // สกิลโดน: หยุดนานกว่า แล้วสโลว์ต่ออีกครู่
+  let hitstop = 0, slowmo = 0
+  boss.onHit = () => {
+    const heavy = hero.state === 'bash' || hero.state === 'slam' || (hero.state === 'attack' && hero.swingDamage >= 80)
+    hitstop = heavy ? .11 : .07; if (heavy) slowmo = .2; cam.shake = Math.max(cam.shake, heavy ? .4 : .18)
+  }
+  hero.onQuake = v => { cam.shake = Math.max(cam.shake, v) }
   hero.targets = () => zone === 'arena' ? boss.targets() : []
   // R กระโดดฟาดพื้น: สั่นกล้องแรง ในลานบอสส่งดาเมจให้บอสและร่างแยก
-  hero.onSlam = at => { cam.shake = Math.max(cam.shake, .55); if (zone === 'arena') boss.playerSlam(at) }
+  hero.onSlam = at => { cam.shake = Math.max(cam.shake, .75); hitstop = .06; if (zone === 'arena') boss.playerSlam(at) }
   boss.onDefeat = () => { save.slimeDead = true; writeSave(); locked = false; hud.banner('ปราบราชาสไลม์ได้แล้ว', 'win'); setTimeout(() => sfx.play('victory'), 600) }
 
   const setZone = (z: Zone) => {
@@ -98,10 +120,10 @@ async function start() {
   addEventListener('resize', resize); resize()
   // เตรียม shader ของทั้งสองฉากไว้ก่อน จะได้ไม่กระตุกตอนเข้าห้องบอส
   for (const z of ['arena', 'camp'] as Zone[]) {
-    setZone(z); if (z === 'arena') boss.warm()
+    setZone(z); if (z === 'arena') boss.warm(); hero.warm(true)
     renderer.setRenderTarget(composer.renderTarget1); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); composer.render()
   }
-  boss.reset()
+  hero.warm(false); boss.reset()
   bar.classList.add('done')
 
   const frame = (dt: number) => {
@@ -111,7 +133,7 @@ async function start() {
     if (!locked) cam.yaw -= look.dx * .005 + ck.x * 2.4 * dt
     cam.pitch = THREE.MathUtils.clamp(cam.pitch + look.dy * .004 + ck.y * 1.4 * dt, -.1, 1.2); look.dx = look.dy = 0
     cam.zoom = THREE.MathUtils.clamp(cam.zoom + look.zoom * .8, -4, 6); look.zoom = 0
-    const wdt = hitstop > 0 ? dt * .08 : dt; hitstop -= dt
+    const wdt = hitstop > 0 ? dt * .08 : slowmo > 0 ? dt * .4 : dt; if (hitstop <= 0) slowmo -= dt; hitstop -= dt
 
     // ล็อกเป้าบอส: กล้องหมุนให้บอสอยู่ตรงหน้า ฟันกับกลิ้งหันเข้าหาบอส
     const p = hero.root.position, canLock = zone === 'arena' && boss.active && !boss.dead
@@ -146,6 +168,12 @@ async function start() {
       if (!boss.active && !boss.dead && p.z < ARENA_SPAWN.z - 3) boss.start() // เดินเข้าลาน บอสตกลงมา
       const nearGate = Math.hypot(p.x - GATE.x, p.z - GATE.z) < 3.4
       if (nearGate && !boss.active) { prompt = ['gate', '<kbd>F</kbd>กลับไปกองไฟ']; if (hero.state === 'move' && take('use')) travel('camp', DOOR_FRONT, Math.PI) }
+    }
+    // ชุดที่รอให้เก็บ
+    for (const f of finds) {
+      const there = !owned.has(f.id) && (!f.when || f.when()); f.show?.(there, dt)
+      if (!there || zone !== f.zone || busy || hero.dead || hero.sitting || Math.hypot(p.x - f.at.x, p.z - f.at.z) > f.r) continue
+      prompt = ['find-' + f.id, `<kbd>F</kbd>${f.text}`]; if (hero.state === 'move' && take('use')) giveOutfit(f.id)
     }
     arena.setGateOpen(!boss.active)
     hud.prompt(...prompt)
@@ -188,11 +216,13 @@ async function start() {
     // มุมสูงชิดขอบลาน: เลื่อนจุดมองไปทางบอสให้ยังเห็นบอสในจอ
     cam.steep += (steep - cam.steep) * Math.min(1, 3 * dt); if (fight && cam.steep > .01) aimAt = cam.target.clone().lerp(boss.focus.setY(0), Math.min(.42, cam.steep * .6))
     cam.shake = Math.max(0, cam.shake - dt * 1.8)
+    const fov = 50 + hero.fov; if (Math.abs(camera.fov - fov) > .01) { camera.fov += (fov - camera.fov) * Math.min(1, 22 * dt); camera.updateProjectionMatrix() }
     const sk = cam.shake * cam.shake * .5; camera.position.add(new THREE.Vector3((Math.random() - .5) * sk, (Math.random() - .5) * sk, (Math.random() - .5) * sk)); camera.lookAt(aimAt)
     ;(zone === 'arena' ? arena : world).occlude(camera.position, fight ? [hero.root.position, boss.pos] : [hero.root.position], dt)
     hud.reticle(locked ? boss.focus.clone().project(camera) : null)
     const sd = MOODS[zone].sunDir; star.position.set(p.x + sd[0], sd[1], p.z + sd[2]); star.target.position.set(p.x, 0, p.z); star.target.updateMatrixWorld()
-    impact.update(wdt, renderer.domElement.height)
+    impact.update(wdt, renderer.domElement.height); skillFx.update(wdt, renderer.domElement.height)
+    const fl = skillFx.flat; if (fl.t > 0) press.stamp(fl.at.x, fl.at.z, fl.r, Math.min(1, fl.t * 2))
     // หญ้าล้มตามที่เหยียบ
     if (p.y < .5) press.stamp(p.x, p.z, .62, hero.state === 'roll' ? 1 : .8)
     wind.uTime.value = t; press.render(renderer, dt)
@@ -214,6 +244,6 @@ async function start() {
     before = 0
     if (avg > 1 / 45 && level < LEVELS.length - 1) { before = avg; setLevel(level + 1) }
   })
-  if (import.meta.env.DEV) Object.assign(window, { __game: { hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, get zone() { return zone }, get level() { return level }, setLevel } })
+  if (import.meta.env.DEV) Object.assign(window, { __game: { hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, skillFx, giveOutfit, wear, OUTFITS, composer, get zone() { return zone }, get level() { return level }, setLevel } })
 }
 start().catch(e => { bar.textContent = String(e); console.error(e) })

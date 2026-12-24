@@ -1,6 +1,7 @@
 // แถบเลือด สตามินา ยา แถบบอส ป้ายข้อความ จอมืด และเป้าล็อก
 import type * as THREE from 'three'
 import { STATS, type Player } from './player.ts'
+import { OUTFITS, outfitSvg, type Outfit, type OutfitId } from './outfit.ts'
 import { SKILL_SVG, WEAPONS, type SkillKey, type Weapon } from './weapons.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
@@ -13,6 +14,8 @@ export class Hud {
   private lag = 1; private bLag = 1; private promptKey = ''
   /** กดเลือกอาวุธในหน้าต่างอุปกรณ์ */
   onPickWeapon: (w: Weapon) => void = () => {}
+  /** ชุดที่มี และการกดเลือกชุด */
+  owned = new Set<OutfitId>(['wanderer']); onPickOutfit: (o: Outfit) => void = () => {}
   private skills = $('#skills'); private gearEl = $('#gear'); private skillWeapon = ''; private wasReady: Record<string, boolean> = {}
   constructor(bossName: string) { $('#boss span').textContent = bossName }
   update(dt: number, h: Player, boss: BossView | null) {
@@ -44,7 +47,9 @@ export class Hud {
     if (!h) { this.gearEl.classList.remove('on'); return }
     const w = h.weapon, keys: SkillKey[] = ['q', 'e', 'r']
     this.gearEl.innerHTML = `<h2>อุปกรณ์</h2>
-      <div class="wps">${Object.values(WEAPONS).map(x => `<button class="wp${x.id === w.id ? ' on' : ''}" data-w="${x.id}">${SKILL_SVG[x.icon]}<div><b>${x.name}</b><small>${x.text}</small></div>${x.id === w.id ? '<i>สวมอยู่</i>' : ''}</button>`).join('')}</div>
+      <div class="wps">${Object.values(WEAPONS).map(x => `<button class="wp${x.id === w.id ? ' on' : ''}" data-w="${x.id}">${SKILL_SVG[x.icon]}<b>${x.name}</b></button>`).join('')}</div>
+      <h3>ชุด · ${h.outfit.name}</h3>
+      <div class="ofs">${Object.values(OUTFITS).map(o => this.owned.has(o.id) ? `<button class="of${o.id === h.outfit.id ? ' on' : ''}" data-o="${o.id}" aria-label="${o.name}">${outfitSvg(o)}</button>` : '<div class="of no">?</div>').join('')}</div>
       <h3>สกิล</h3>
       ${keys.map(k => { const s = w.skills[k]; return `<div class="skl"><kbd>${k.toUpperCase()}</kbd><b>${s.name}</b><em>คูลดาวน์ ${s.cd} วิ</em><small>${s.text}</small></div>` }).join('')}
       <h3>สถานะ</h3>
@@ -54,8 +59,12 @@ export class Hud {
       <dt>ยาฟื้นฟู</dt><dd>${STATS.flasks} ขวด (+${STATS.flaskHeal})</dd>
       <dt>กลิ้งหลบอมตะ</dt><dd>${STATS.rollInvuln} วิ</dd></dl>`
     for (const b of this.gearEl.querySelectorAll<HTMLButtonElement>('[data-w]')) b.onclick = () => { const x = WEAPONS[b.dataset.w as Weapon['id']]; if (x.id !== h.weapon.id) { this.onPickWeapon(x); this.gear(h) } }
+    for (const b of this.gearEl.querySelectorAll<HTMLButtonElement>('[data-o]')) b.onclick = () => { const o = OUTFITS[b.dataset.o as OutfitId]; if (o.id !== h.outfit.id) { this.onPickOutfit(o); this.gear(h) } }
     this.gearEl.classList.add('on')
   }
+  /** การ์ดได้ชุดใหม่ */
+  loot(o: Outfit) { const el = $('#loot'); el.innerHTML = `${outfitSvg(o)}<div><small>ได้ชุดใหม่</small><b>${o.name}</b></div>`; el.classList.add('on'); clearTimeout(this.lootT); this.lootT = window.setTimeout(() => el.classList.remove('on'), 4200) }
+  private lootT = 0
   prompt(key: string, html: string) { if (key === this.promptKey) return; this.promptKey = key; if (key) this.promptEl.innerHTML = html; this.promptEl.classList.toggle('on', !!key) }
   banner(text: string, kind: '' | 'dead' | 'win') {
     this.bannerEl.textContent = text; this.bannerEl.className = kind ? `on ${kind}` : ''
