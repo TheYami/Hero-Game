@@ -176,7 +176,7 @@ async function start() {
   /** เก็บทุกอย่างของไฟต์ที่แล้ว */
   const endBout = () => { bout = undefined; won = false; locked = false; wipe(); divine.clear(); boss.dead = false; boss.reset(); if (demon) { demon.rest(); demon.free(); demon.show(false) } }
   const win = (text?: string) => { won = true; locked = false; if (text) { hud.banner(text, 'win'); setTimeout(() => sfx.play('victory'), 600) } }
-  const camp = () => travel('camp', DOOR_FRONT, Math.PI, endBout)
+  const camp = () => travel('camp', DOOR_FRONT, Math.PI, () => { endBout(); hero.refill() })
   const fight = async (id: BoutId) => {
     const L = id === 'slime' || id === 'king' ? null : LAIR[id], f = L ? Math.atan2(WOOD_FIRE.x - L.x, WOOD_FIRE.z - L.z) : 0, at = L ? new THREE.Vector3(L.x + Math.sin(f) * 13, 0, L.z + Math.cos(f) * 13) : id === 'slime' ? ARENA_SPAWN : new THREE.Vector3(0, 0, -2.6)
     await travel(L ? 'forest' : id === 'slime' ? 'arena' : 'siege', at, L ? f + Math.PI : Math.PI, () => {
