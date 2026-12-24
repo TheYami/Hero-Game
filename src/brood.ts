@@ -51,7 +51,7 @@ interface Slime {
   v: THREE.Vector3; from: THREE.Vector3; to: THREE.Vector3; struck: boolean; swing: number; bash: number; keys: Set<number>; bar: number; took: number; flash: number; aim: AimTarget
 }
 export class Brood {
-  root = new THREE.Group(); list: Slime[] = []; haven?: Haven; hold = false; /** อัศวินกำลังสู้: ลูกกระจ๊อกไม่เข้ามายุ่ง */ calm = false; private held?: Slime; private t = 0
+  root = new THREE.Group(); list: Slime[] = []; haven?: Haven[]; hold = false; /** อัศวินกำลังสู้: ลูกกระจ๊อกไม่เข้ามายุ่ง */ calm = false; private held?: Slime; private t = 0
   onSlain: (at: THREE.Vector3, exp: number) => void = () => {}
   private geo = { dome: dome(), face: face(), top: { green: topper('green'), fire: topper('fire'), ice: topper('ice'), shock: topper('shock') } }
   private faceMat = new THREE.MeshBasicMaterial({ vertexColors: true }); private topMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, emissive: 0xffffff, emissiveIntensity: .12 }); private shade = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .32, depthWrite: false }); private disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2)
@@ -67,7 +67,7 @@ export class Brood {
   }
   clear() { for (const m of this.list) m.g.removeFromParent(); this.list = []; this.held = undefined }
   /** ทุกตัวกลับมาเฝ้าจุดเดิม */
-  scatter(haven: Haven) { this.clear(); this.haven = haven; for (const [x, z, k, small, big] of POSTS) for (let i = 0, n = small + big; i < n; i++) { const a = i / n * 6.283 + x; this.add(k, i >= small, x + Math.sin(a) * (n > 1 ? 1.7 : 0), z + Math.cos(a) * (n > 1 ? 1.7 : 0)) } }
+  scatter(haven: Haven[]) { this.clear(); this.haven = haven; for (const [x, z, k, small, big] of POSTS) for (let i = 0, n = small + big; i < n; i++) { const a = i / n * 6.283 + x; this.add(k, i >= small, x + Math.sin(a) * (n > 1 ? 1.7 : 0), z + Math.cos(a) * (n > 1 ? 1.7 : 0)) } }
   /** ให้ทุกแบบขึ้นจอครั้งหนึ่งเพื่อเตรียม shader */
   warm(at: THREE.Vector3) { (['green', 'fire', 'ice', 'shock'] as Kind[]).forEach((k, i) => this.add(k, false, at.x + i, at.z)) }
   private up(m: Slime) { return m.st !== 'pop' }
@@ -101,7 +101,7 @@ export class Brood {
     }
     if (hit) this.stage.hit(true)
   }
-  private safe(x: number, z: number, pad = 0) { const s = this.haven!; return Math.hypot(x - s.x, z - s.z) < s.r + pad }
+  private safe(x: number, z: number, pad = 0) { return this.haven!.some(s => Math.hypot(x - s.x, z - s.z) < s.r + pad) }
   update(dt: number) {
     if (!this.haven) return; this.t += dt; this.melee(); const h = this.hero, hp = h.root.position; let busy = this.list.filter(m => m.st === 'wind' || m.st === 'leap').length
     for (const m of this.list) {
@@ -133,7 +133,7 @@ export class Brood {
         for (const o of this.list) if (o !== m) { const ax = m.p.x - o.p.x, az = m.p.z - o.p.z, q = Math.hypot(ax, az) || .01, R = m.aim.r + o.aim.r; if (q < R) { const f = (R - q) / q * .5; m.p.x += ax * f; m.p.z += az * f } }
         const R = m.aim.r + .3; if (d < R && hp.y < 1.2) { m.p.x = hp.x - dx / d * R; m.p.z = hp.z - dz / d * R }
       }
-      const s = this.haven, q = Math.hypot(m.p.x - s.x, m.p.z - s.z) || .01; if (q < s.r) { m.p.x = s.x + (m.p.x - s.x) / q * s.r; m.p.z = s.z + (m.p.z - s.z) / q * s.r }
+      for (const s of this.haven) { const q = Math.hypot(m.p.x - s.x, m.p.z - s.z) || .01; if (q < s.r) { m.p.x = s.x + (m.p.x - s.x) / q * s.r; m.p.z = s.z + (m.p.z - s.z) / q * s.r } }
       m.p.y = 0; collide(m.p, m.aim.r * .8, this.stage.col)
       m.sq += (want - m.sq) * Math.min(1, 14 * dt); const w = 1 / Math.sqrt(Math.max(.3, m.sq)), z = S.size, j = m.g.children[0]; j.position.y = m.y; j.scale.set(z * w, z * m.sq, z * w); let a = m.face - j.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a)); j.rotation.y += a * Math.min(1, 10 * dt)
       m.g.children[1].scale.setScalar(z * w * 1.12 / (1 + m.y * .4)); m.u.uTime.value = this.t + m.post.x; m.u.uFlash.value = m.flash * .5; if (d < 18 && m.y < .3) press.stamp(m.p.x, m.p.z, z * 1.35, .9)

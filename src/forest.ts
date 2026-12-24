@@ -14,15 +14,25 @@ export interface Glade { x: number; z: number; r: number }
 export const LAIR: Record<Element, Glade> = { fire: { x: -58, z: -34, r: 17 }, ice: { x: 58, z: -40, r: 17 }, shock: { x: -46, z: 34, r: 17 } }
 export const WOOD_FIRE = new THREE.Vector3(0, 0, -62), WOOD_IN = new THREE.Vector3(0, 0, -91), KING_DOOR = new THREE.Vector3(18, 0, 68)
 /** ถ่านไฟเก่าที่ซ่อนอยู่: เก็บแล้วได้ EXP */
-export const CACHES = [{ id: 'east', x: 62, z: 14 }, { id: 'west', x: -84, z: 4 }]
+export const CACHES = [{ id: 'east', x: 62, z: 14 }, { id: 'west', x: -84, z: 4 }, { id: 'pond', x: -15, z: -8 }]
+/** กองไฟที่สอง หน้าประตูราชา */
+export const SOUTH_FIRE = new THREE.Vector3(18, 0, 54), HEARTHS = [WOOD_FIRE, SOUTH_FIRE]
+/** ลานปริศนาที่ต้องโล่งไม่มีหญ้า ต้นไม้ หรือหิน: x, z, ครึ่งด้าน */
+export const BARE: [number, number, number][] = [[34, -20, 5.4], [LAIR.ice.x, LAIR.ice.z, 7.2]]
+/** ก้อนเมือกที่ขังชาวบ้าน: ริมลานฝั่งที่ห่างทางเดินที่สุด */
+export const CAGE = {} as Record<Element, { x: number; z: number }>
 /** จุดที่สไลม์เฝ้า: x, z, ชนิด, ตัวเล็กกี่ตัว, ตัวใหญ่กี่ตัว */
 export const POSTS: [number, number, Element | 'green', number, number][] = [
   [-29, -55, 'green', 3, 0], [27, -56, 'green', 3, 0], [4, -36, 'green', 3, 0], [-13, -12, 'green', 3, 0], [14, -3, 'green', 1, 1], [-1, 9, 'green', 3, 0],
-  [-77, -4, 'fire', 3, 0], [-66, 16, 'fire', 2, 0], [-34, -14, 'fire', 3, 0], [55, -12, 'ice', 3, 0], [57, 10, 'ice', 1, 1], [33, -18, 'ice', 3, 0],
-  [-22, 14, 'shock', 3, 0], [-16, 48, 'shock', 3, 0], [11, 28, 'green', 3, 0], [38, 26, 'green', 3, 0], [15, 46, 'green', 2, 1],
+  [-77, -4, 'fire', 3, 0], [-66, 16, 'fire', 2, 0], [-34, -14, 'fire', 3, 0], [55, -12, 'ice', 3, 0], [57, 10, 'ice', 1, 1], [45, -30, 'ice', 3, 0],
+  [-22, 14, 'shock', 3, 0], [-16, 48, 'shock', 3, 0], [11, 28, 'green', 3, 0], [38, 26, 'green', 3, 0], [0, 47, 'green', 2, 1],
 ]
 const POND = { x: 0, z: -4, r: 23 }, GATE = { x: 16, z: 53, r: 15 }
 const GLADES: Glade[] = [{ x: 0, z: -90, r: 9 }, { x: 0, z: -62, r: 17 }, LAIR.fire, LAIR.ice, LAIR.shock, POND, GATE, { ...CACHES[0], r: 10 }, { ...CACHES[1], r: 9 }, { x: -31, z: -20, r: 10 }, { x: 34, z: -20, r: 10 }, { x: 38, z: 28, r: 11 }]
+/** กระถางไฟเย็นของผนึกเพลิง */
+export const TORCHES: [number, number][] = [[-30, -21], [-79, -9], [-67, 18]]
+/** หัวเสาสายฟ้าที่ถูกลากไปทิ้ง */
+export const ORBS = [{ id: 'a', x: 40, z: 31 }, { id: 'b', x: -17, z: 51 }]
 /** ดงไม้กลางที่โล่ง: เดินอ้อมได้รอบ */
 const COPSES: Glade[] = [{ x: 3, z: -15, r: 4.6 }, { x: -9, z: 2, r: 3 }, { x: 27, z: 40, r: 3.4 }, { x: -30, z: -36, r: 5 }, { x: 30, z: -41, r: 5 }, { x: -74, z: -14, r: 2.6 }, { x: 47, z: 21, r: 2.6 }, { x: -22, z: 42, r: 2.8 }]
 const ROADS: [number, number][][] = [
@@ -54,6 +64,7 @@ const GN = R * 4 + 1, bake = (f: (x: number, z: number) => number) => {
 }
 const road = bake(roadRaw)
 export const wood = bake(woodRaw)
+for (const k of KINDS) { const L = LAIR[k]; let best = -1e9; for (let i = 0; i < 72; i++) { const a = i / 72 * 6.283, x = L.x + Math.sin(a) * 10.6, z = L.z + Math.cos(a) * 10.6, s = Math.min(road(x, z), 9) + Math.min(0, -wood(x, z) - 2.4) * 9; if (s > best) { best = s; CAGE[k] = { x, z } } } }
 const near = (k: Element, x: number, z: number) => 1 - THREE.MathUtils.smoothstep(Math.hypot(LAIR[k].x - x, LAIR[k].z - z), LAIR[k].r - 3, LAIR[k].r + 7)
 
 /** ป้ายไม้บอกทาง */
@@ -75,13 +86,34 @@ function crystalGeo(seed: number, thin: number) {
   }))
 }
 
+/** ลำแสงตั้งสูง ใช้หาทางจากไกล ๆ */
+function pillar(c: THREE.Color, r: number, h: number) {
+  return new THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>(new THREE.CylinderGeometry(r, r * 1.7, h, 20, 1, true).translate(0, h / 2, 0), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uC: { value: c }, uT: { value: 0 }, uK: { value: 1 } },
+    vertexShader: 'varying float vY, vF; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.); vec3 n = normalize(normalMatrix * normal); vF = abs(dot(n, normalize(-mv.xyz))); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'varying float vY, vF; uniform vec3 uC; uniform float uT, uK; void main(){ float a = pow(max(1. - vY, 0.), 1.4) * vF * vF * (.42 + .1 * sin(vY * 40. - uT * 3.)); gl_FragColor = vec4(uC * a * uK, 1.); }',
+  }))
+}
+
+/** ภาพแผนที่จากมุมบน เหนืออยู่บน ใช้ทั้งมินิแมพและแผนที่เต็ม */
+export function forestMap() {
+  const n = R * 4, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d')!, im = x.createImageData(n, n), D = im.data
+  const mix = (a: number[], b: number[], k: number) => a.map((v, i) => v + (b[i] - v) * Math.max(0, Math.min(1, k))), TINT: Record<Element, number[]> = { fire: [196, 98, 62], ice: [150, 214, 236], shock: [226, 192, 84] }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const X = i / 2 - R, Z = j / 2 - R, d = wood(X, Z), q = (j * n + i) * 4; if (d > 5 || Math.hypot(X, Z) > R) { D[q + 3] = 0; continue }
+    let k = mix([126, 186, 104], [222, 200, 150], 1.35 - road(X, Z) * .42); for (const e of KINDS) k = mix(k, TINT[e], near(e, X, Z) * .7);
+    k = d > 0 ? mix([28, 66, 52], [16, 34, 40], d / 5) : d > -.9 ? mix(k, [30, 58, 44], .55) : k; D[q] = k[0]; D[q + 1] = k[1]; D[q + 2] = k[2]; D[q + 3] = d > 0 ? 255 * Math.min(1, (5 - d) / 3) : 255
+  }
+  x.putImageData(im, 0, 0); return { image: c, R }
+}
+
 export function buildForest() {
   const root = new THREE.Group(), dot = softDot(), col: Colliders = { circles: [], boxes: [], field: wood }, ticks: ((dt: number, t: number, at: THREE.Vector3) => void)[] = []
   const ash = new THREE.Color(.13, .055, .03), frost = new THREE.Color(.34, .62, .72), gold = new THREE.Color(.42, .33, .05)
   root.add(makeIsland({
     R, seed: 11, clumps: 215000, flowers: 7000, tall: 1.05, dark: 0x1f6a4c, mid: 0x3f9a52, light: 0x86c85a, soil: 0x8a6a4a, span: R * 2.1, tile: 12,
-    grows: (x, z) => wood(x, z) < 3,
-    dirt: (x, z) => { let d = Math.max(0, 1.15 - road(x, z) * .62); for (const k of KINDS) d = Math.max(d, (noise(x * .3 + 5, z * .3) - .42) * 1.7 * near(k, x, z)); return Math.max(d, 1.3 - Math.hypot(x - WOOD_FIRE.x, z - WOOD_FIRE.z) * .42) * (1 - THREE.MathUtils.smoothstep(wood(x, z), -.5, 1)) },
+    grows: (x, z) => wood(x, z) < 3 && !BARE.some(([a, b, s]) => Math.abs(x - a) < s && Math.abs(z - b) < s),
+    dirt: (x, z) => { let d = Math.max(0, 1.15 - road(x, z) * .62); for (const k of KINDS) d = Math.max(d, (noise(x * .3 + 5, z * .3) - .42) * 1.7 * near(k, x, z)); for (const f of HEARTHS) d = Math.max(d, 1.3 - Math.hypot(x - f.x, z - f.z) * .42); return d * (1 - THREE.MathUtils.smoothstep(wood(x, z), -.5, 1)) },
     tone: (x, z, c) => { const f = near('fire', x, z), i = near('ice', x, z), s = near('shock', x, z); if (f) c.lerp(ash, f * .8); if (i) c.lerp(frost, i * .85); if (s) c.lerp(gold, s * .7) },
   }, 26))
 
@@ -106,7 +138,7 @@ export function buildForest() {
   for (let i = 0; i < 3600; i++) { const a = hash(i, 121) * 6.283, r = Math.sqrt(hash(i, 122)) * R, x = Math.cos(a) * r, z = Math.sin(a) * r, d = wood(x, z); if (d > -.4 && d < .5 && hash(i, 123) < .3 && !door(x, z)) root.add(rock(x, z, .3 + hash(i, 124) * .6, i)) }
 
   // ต้นไม้กับหินเดี่ยว ๆ กลางที่โล่ง เดินชนได้ ใช้บังตัวได้
-  const quiet = (x: number, z: number) => road(x, z) > 2.6 && !door(x, z) && KINDS.every(k => Math.hypot(LAIR[k].x - x, LAIR[k].z - z) > LAIR[k].r - 1) && Math.hypot(x - WOOD_FIRE.x, z - WOOD_FIRE.z) > 7 && CACHES.every(c => Math.hypot(c.x - x, c.z - z) > 4) && POSTS.every(([a, b]) => Math.hypot(a - x, b - z) > 3.5)
+  const quiet = (x: number, z: number) => road(x, z) > 2.6 && !door(x, z) && KINDS.every(k => Math.hypot(LAIR[k].x - x, LAIR[k].z - z) > LAIR[k].r - 1) && HEARTHS.every(f => Math.hypot(x - f.x, z - f.z) > 7) && BARE.every(([a, b, s]) => Math.hypot(a - x, b - z) > s * 1.5) && TORCHES.every(([a, b]) => Math.hypot(a - x, b - z) > 4) && ORBS.every(o => Math.hypot(o.x - x, o.z - z) > 3.5) && CACHES.every(c => Math.hypot(c.x - x, c.z - z) > 4) && POSTS.every(([a, b]) => Math.hypot(a - x, b - z) > 3.5)
   for (let i = 0, n = 0; i < 9000 && n < 74; i++) {
     const a = hash(i, 151) * 6.283, r = Math.sqrt(hash(i, 152)) * R, x = Math.cos(a) * r, z = Math.sin(a) * r; if (wood(x, z) > -3 || !quiet(x, z) || !free(x, z, 3.9)) continue
     if (n++ % 3) { const s = 1 + hash(i, 153) * .5; grove.tree(x, z, s, i, leafAt(x, z, i)); col.circles.push([x, z, .42 * s]) } else { const s = .8 + hash(i, 154) * .9; root.add(rock(x, z, s, i)); col.circles.push([x, z, s * .85]) }
@@ -115,7 +147,7 @@ export function buildForest() {
   // ---------- เห็ดเรืองแสงกับแอ่งเมือก ----------
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), P = new THREE.Vector3()
   const strew = (geo: THREE.BufferGeometry, mat: THREE.Material, list: [number, number, number][], y = 0, flat = false) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)); list.forEach(([x, z, s], i) => m.setMatrixAt(i, M.compose(P.set(x, y + i % 7 * .002, z), q.setFromEuler(E.set(flat ? -Math.PI / 2 : 0, flat ? 0 : hash(i, 7) * 6.28, flat ? hash(i, 7) * 6.28 : 0)), S.setScalar(s)))); m.count = list.length; m.castShadow = !flat; m.receiveShadow = true; m.frustumCulled = false; root.add(m); return m }
-  const spots = (n: number, seed: number, lo: number, hi: number, s0: number, s1: number, ok: (x: number, z: number) => boolean = () => true) => { const out: [number, number, number][] = []; for (let i = 0; out.length < n && i < 20000; i++) { const a = hash(i, seed) * 6.283, r = Math.sqrt(hash(i, seed + 1)) * R, x = Math.cos(a) * r, z = Math.sin(a) * r, d = wood(x, z); if (d > lo && d < hi && !door(x, z) && Math.hypot(x - WOOD_FIRE.x, z - WOOD_FIRE.z) > 4 && ok(x, z)) out.push([x, z, s0 + hash(i, seed + 2) * (s1 - s0)]) } return out }
+  const spots = (n: number, seed: number, lo: number, hi: number, s0: number, s1: number, ok: (x: number, z: number) => boolean = () => true) => { const out: [number, number, number][] = []; for (let i = 0; out.length < n && i < 20000; i++) { const a = hash(i, seed) * 6.283, r = Math.sqrt(hash(i, seed + 1)) * R, x = Math.cos(a) * r, z = Math.sin(a) * r, d = wood(x, z); if (d > lo && d < hi && !door(x, z) && HEARTHS.every(f => Math.hypot(x - f.x, z - f.z) > 4) && BARE.every(([a, b, s]) => Math.abs(x - a) > s || Math.abs(z - b) > s) && ok(x, z)) out.push([x, z, s0 + hash(i, seed + 2) * (s1 - s0)]) } return out }
   const wild = (x: number, z: number) => KINDS.every(k => near(k, x, z) < .3), shrooms = spots(210, 131, -.9, .6, .5, 1.5, wild)
   strew(new THREE.CylinderGeometry(.09, .13, .62, 8).translate(0, .3, 0), new THREE.MeshStandardMaterial({ color: 0xe8f4dc, roughness: .8 }), shrooms)
   strew(new THREE.SphereGeometry(.36, 16, 9, 0, 6.283, 0, 1.6).scale(1, .72, 1).translate(0, .54, 0), new THREE.MeshStandardMaterial({ color: 0x3fe0c0, roughness: .4, emissive: 0x18c8a0, emissiveIntensity: .7 }), shrooms)
@@ -129,15 +161,14 @@ export function buildForest() {
     const L = LAIR[k], s = LOOK[k], at: [number, number, number][] = []; for (let i = 0; i < 44; i++) { const a = i / 44 * 6.283 + hash(i, n) * .2, r = L.r - .6 + hash(i, n + 60) * 1.8, x = L.x + Math.sin(a) * r, z = L.z + Math.cos(a) * r; if (road(x, z) > WIDE - .3 && wood(x, z) > -1.4) at.push([x, z, .7 + hash(i, n + 70) * 1.1]) }
     strew(crystalGeo(n * 11 + 3, s.thin), new THREE.MeshPhysicalMaterial({ color: s.color, roughness: .18, clearcoat: .8, flatShading: true, emissive: s.em, emissiveIntensity: s.k }), at)
     PUDDLE_GEOS.forEach((g, i) => strew(g, goo([[0xc83210, 0xd84a14, 0xa82408], [0x7ad0f0, 0x5ab8e8, 0x9ae0f8], [0xe8b820, 0xf0cc40, 0xd8a010]][n][i]), Array.from({ length: 4 }, (_, j) => { const a = hash(j, i * 3 + n) * 6.283, r = 3 + hash(j, i * 5 + n + 20) * 8; return [L.x + Math.sin(a) * r, L.z + Math.cos(a) * r, .6 + hash(j, i + n) * .8] as [number, number, number] }), .03, true))
-    const c = ELEMENTS[k].c.clone().multiplyScalar(1.3), o = new THREE.Mesh(new THREE.CylinderGeometry(.9, 1.5, 60, 20, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uC: { value: c }, uT: { value: 0 }, uK: { value: 1 } },
-      vertexShader: 'varying float vY, vF; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.); vec3 n = normalize(normalMatrix * normal); vF = abs(dot(n, normalize(-mv.xyz))); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'varying float vY, vF; uniform vec3 uC; uniform float uT, uK; void main(){ float a = pow(max(1. - vY, 0.), 1.4) * vF * vF * (.42 + .1 * sin(vY * 40. - uT * 3.)); gl_FragColor = vec4(uC * a * uK, 1.); }',
-    })); o.position.set(L.x, 0, L.z); root.add(o); beams[k] = { o, k: 1 }
+    const c = ELEMENTS[k].c.clone().multiplyScalar(1.3), o = pillar(c, .9, 60); o.position.set(L.x, 0, L.z); root.add(o); beams[k] = { o, k: 1 }
   }
 
   // ---------- กองไฟ ป้าย ----------
-  const hearth = campfire(WOOD_FIRE, dot); root.add(hearth.root); ticks.push((d, t) => hearth.tick(d, t)); col.circles.push([WOOD_FIRE.x, WOOD_FIRE.z, 1.15])
+  const fires = HEARTHS.map(at => { const f = campfire(at, dot), smoke = pillar(new THREE.Color(1.5, .6, .16), .5, 34); smoke.position.set(at.x, 0, at.z); root.add(f.root, smoke); col.circles.push([at.x, at.z, 1.15]); return { ...f, at, smoke } })
+  // มีแสงไฟดวงเดียว ย้ายไปอยู่กองที่ใกล้เรา (แสงที่มีเงาแพง ไม่เปิดพร้อมกันสองดวง)
+  const lamp = fires[0].light, lampAt = lamp.position.clone(); fires[1].light.removeFromParent()
+  ticks.push((d, t, at) => { const n = fires.reduce((a, b) => a.at.distanceTo(at) < b.at.distanceTo(at) ? a : b); lamp.position.copy(lampAt).add(n.at).sub(WOOD_FIRE); for (const f of fires) { f.tick(d, t); f.smoke.material.uniforms.uT.value = t; f.smoke.material.uniforms.uK.value = .8 * THREE.MathUtils.smoothstep(f.at.distanceTo(at), 12, 26) } })
   for (const [t, x, z, r] of [['ซากเมือง', 2.8, -93.4, 0], ['ป่าสไลม์', -4, -78, Math.PI]] as const) { const s = signpost(t); s.position.set(x, 0, z); s.rotation.y = r; root.add(s); col.circles.push([x, z, .25]) }
 
   // ---------- ประตูราชาสไลม์ ----------

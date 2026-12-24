@@ -9,7 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { buildKingdom, PYRE } from './kingdom.ts'
 import { Story, type Chapter } from './story.ts'
 import { ARENA_SPAWN, buildArena, GATE } from './arena.ts'
-import { BOSS_NAME, KingSlime } from './boss.ts'
+import { BOSS, BOSS_NAME, KingSlime } from './boss.ts'
 import { Cinders, LEVEL_MAX, needOf, POINTS, spentOf, type Build, type StatKey } from './growth.ts'
 import { Horde, RUINS } from './horde.ts'
 import { Hud, KEY_SVG } from './hud.ts'
@@ -30,9 +30,11 @@ import { divine } from './divine.ts'
 import type { Element } from './boss.ts'
 import { Brood } from './brood.ts'
 import { collide } from './island.ts'
-import { buildForest, KING_DOOR, KINDS, LAIR, signpost, WOOD_FIRE, WOOD_IN } from './forest.ts'
+import { buildForest, CAGE, forestMap, KING_DOOR, KINDS, LAIR, signpost, SOUTH_FIRE, WOOD_FIRE, WOOD_IN } from './forest.ts'
+import { chartOf, MiniMap, type Spot } from './minimap.ts'
+import { Riddles } from './riddles.ts'
 import { ElementFx, KNIGHT, KNIGHTS, SlimeKnight } from './slimeknight.ts'
-import { Tale, type Script } from './tale.ts'
+import { Tale, type Script, type Villager } from './tale.ts'
 import { waveMat } from './slimefx.ts'
 
 /** จี้ของเจ้าหญิง */
@@ -70,16 +72,20 @@ const straight = sessionStorage.getItem('hero3d-go') === 'new'; sessionStorage.r
 const SAVE_KEY = lab ? 'hero3d-test' : 'hero3d-save'
 const save: { slimeDead?: boolean; weapon?: WeaponId; outfit?: OutfitId; outfits?: OutfitId[]; story?: Chapter; worn?: Inventory['worn']; bag?: Inventory['bag']; build?: Build; level?: number; exp?: number; /** ระบบเก่า: ถ่านไฟที่ถืออยู่ */ embers?: number; /** EXP ที่ทำตกไว้ */ lost?: { x: number; z: number; n: number; zone?: Zone }
   /** ป่าสไลม์: ชิ้นส่วนกุญแจ ประตูเปิดแล้ว ปราบราชาแล้ว ได้จี้แล้ว เคยเข้าป่าแล้ว ถ่านไฟที่เก็บแล้ว · hearth = กองไฟที่พักล่าสุด · arms = อาวุธหายาก */
-  keys?: Element[]; door?: boolean; king?: boolean; pendant?: boolean; wood?: boolean; caches?: string[]; hearth?: Zone; arms?: WeaponId[] } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
+  keys?: Element[]; door?: boolean; king?: boolean; pendant?: boolean; wood?: boolean; caches?: string[]; hearth?: Zone; arms?: WeaponId[]
+  /** ผนึกที่แก้แล้ว หัวเสาที่เก็บได้/ใส่แล้ว ผ่านกระดานฝึกแล้ว พักที่กองไฟใต้ · woods = รุ่นของป่า */
+  seals?: Element[]; orbs?: string[]; poles?: string[]; board?: boolean; south?: boolean; woods?: number } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
 const writeSave = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save))
+// ป่ารุ่นใหม่ (มีปริศนาและชาวบ้าน): เซฟที่เคยผ่านป่าเก่าให้เริ่มป่าใหม่ เลเวล แต้ม และของทั้งหมดอยู่ครบ
+if (!lab && save.woods !== 2) { if (save.wood) { localStorage.setItem('hero3d-save-old', JSON.stringify(save)); for (const k of ['keys', 'door', 'king', 'pendant', 'wood', 'caches'] as const) delete save[k] } save.woods = 2; if (save.story) writeSave() }
 
 type Zone = 'camp' | 'arena' | 'kingdom' | 'siege' | 'ruins' | 'forest'
 const chapter: Chapter = lab ? 'done' : ask !== null ? (['night', 'king', 'prayer'].includes(ask) ? ask as Chapter : 'day') : save.story ?? 'day'
 const CAMP_START = new THREE.Vector3(1.1, 0, 2.2), CAMP_FACE = Math.atan2(-1.1, -2.2)
 const DOOR_FRONT = new THREE.Vector3(0, 0, DOOR_Z + 2), FIRE_SIDE = new THREE.Vector3(0, 0, 2)
 const HOME_START = PYRE.clone().add(new THREE.Vector3(1.3, 0, 2)), HOME_FACE = Math.atan2(-1.3, -2)
-const WOOD_START = WOOD_FIRE.clone().add(new THREE.Vector3(-1.3, 0, -2)), WOOD_FACE = Math.atan2(1.3, 2), CITY_EXIT = new THREE.Vector3(0, 0, 22.4), WOOD_EXIT = WOOD_IN.clone().add(new THREE.Vector3(0, 0, -5)), DOOR_STEP = KING_DOOR.clone().add(new THREE.Vector3(0, 0, -3.4))
-const inWood = chapter === 'done' && !lab && save.hearth === 'forest', START = lab ? CAMP_START : inWood ? WOOD_START : HOME_START, START_FACE = lab ? CAMP_FACE : inWood ? WOOD_FACE : HOME_FACE
+const homeFire = () => save.south ? SOUTH_FIRE : WOOD_FIRE, woodStart = () => homeFire().clone().add(new THREE.Vector3(-1.3, 0, -2)), WOOD_FACE = Math.atan2(1.3, 2), CITY_EXIT = new THREE.Vector3(0, 0, 22.4), WOOD_EXIT = WOOD_IN.clone().add(new THREE.Vector3(0, 0, -5)), DOOR_STEP = KING_DOOR.clone().add(new THREE.Vector3(0, 0, -3.4))
+const inWood = chapter === 'done' && !lab && save.hearth === 'forest', START = lab ? CAMP_START : inWood ? woodStart() : HOME_START, START_FACE = lab ? CAMP_FACE : inWood ? WOOD_FACE : HOME_FACE
 
 async function start() {
   const [knight, ...props] = await Promise.all([load('models/Knight.glb'), ...MODELS.map(m => load(`models/dungeon/${m}.glb`))])
@@ -115,12 +121,12 @@ async function start() {
   hero.onSfx = (n, pitch) => sfx.play(n, { pos: hero.root.position, pitch })
   boss.onSfx = (n, at, vol, pitch) => sfx.play(n, { pos: at, vol, pitch })
   hero.place(START, START_FACE)
-  const wipe = () => { for (const k of knights) k.reset(); fx.clear() }
+  const wipe = () => { for (const k of knights) k.reset(); fx.clear(); kingFx.clear() }
   bindInput(canvas)
 
   // กล้องตามหลังแบบเกมแพลตฟอร์ม 3D: หมุนรอบตัวละคร ระยะซูมได้ ค่อย ๆ ไล่ตาม
   const cam = { yaw: .42, pitch: .38, dist: 8.5, zoom: 0, steep: 0, target: START.clone().setY(1.1), shake: 0 }
-  let low = 0, dressed = 0, snug = 1
+  let low = 0, dressed = 0, snug = 1, plotted = false
   const snapCam = () => { const cp = Math.cos(cam.pitch); camera.position.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp).multiplyScalar(cam.dist).add(cam.target); camera.lookAt(cam.target) }
   snapCam()
   const title = document.getElementById('title')!
@@ -143,9 +149,25 @@ async function start() {
   const growing = () => !lab && !story?.on && (zone === 'ruins' || zone === 'forest' || zone === 'arena') // ห้องซ้อมกับบทเปิดเรื่องไม่ได้และไม่เสีย EXP
   const city = () => zone === 'ruins' && !story?.on
   // ---------- ป่าสไลม์ ----------
-  const woodStage = { ...stage, hit: (light?: boolean) => onHit(light), col: forest.col }, brood = new Brood(hero, woodStage), fx = new ElementFx(hero, woodStage), knights = KINDS.map(k => new SlimeKnight(k, hero, woodStage, fx, forest.root)), woodHaven = { x: WOOD_FIRE.x, z: WOOD_FIRE.z, r: 14 }
-  forest.root.add(brood.root, fx.root); for (const k of knights) if (save.keys?.includes(k.k)) { k.dead = true; k.reset() }
+  const woodStage = { ...stage, hit: (light?: boolean) => onHit(light), col: forest.col }, brood = new Brood(hero, woodStage), fx = new ElementFx(hero, woodStage), kingFx = new ElementFx(hero, { ...stage, col: arena.col }), knights = KINDS.map(k => new SlimeKnight(k, hero, woodStage, fx, forest.root)), woodHaven = [{ x: WOOD_FIRE.x, z: WOOD_FIRE.z, r: 14 }, { x: SOUTH_FIRE.x, z: SOUTH_FIRE.z, r: 12 }], riddles = new Riddles(hero, forest.col, woodStage), map = new MiniMap(), charts = { forest: forestMap(), city: chartOf(kingdom.col, 26) }
+  forest.root.add(brood.root, fx.root, riddles.root); arena.root.add(kingFx.root); boss.magic = kingFx; kingFx.mul = BOSS.blade / KNIGHT.wave
+  for (const k of knights) if (save.keys?.includes(k.k)) { k.dead = true; k.reset() }
+  if (lab) riddles.bare(); else { riddles.load([...new Set([...save.seals ?? [], ...save.keys ?? []])], save.orbs ?? [], save.poles ?? [], !!save.board); for (const k of save.keys ?? []) riddles.free(k, true); for (const k of knights) { k.sealed = !riddles.done.has(k.k); k.harden(save.keys?.length ?? 0) } }
+  riddles.onChange = () => { save.orbs = [...riddles.orbs]; save.poles = [...riddles.placed]; save.board = riddles.warm; writeSave() }
   forest.set(save.keys ?? [], !!save.door, true); const tale = new Tale(hero, sfx, forest.root), foe = () => knights.find(k => k.active)
+  // ---------- ชาวบ้าน: ถูกขังอยู่ในลานของอัศวิน ช่วยได้แล้วมาอยู่ที่กองไฟ ----------
+  const HELD: Record<Element, Villager> = { fire: 'child', ice: 'lumber', shock: 'fisher' }, REST_AT: Record<Villager, [number, number]> = { baker: [2.5, .3], child: [2.3, 1.75], fisher: [2.5, -1.5], lumber: [1, 2.9] }, folkCol = {} as Record<Villager, [number, number, number]>
+  for (const v of Object.keys(REST_AT) as Villager[]) forest.col.circles.push(folkCol[v] = [1e4, 0, .34])
+  const captive = (v: Villager) => KINDS.find(k => HELD[k] === v && !save.keys?.includes(k)), atCamp = () => (Object.keys(REST_AT) as Villager[]).filter(v => !captive(v))
+  const settle = tale.settle = () => {
+    for (const v of Object.keys(REST_AT) as Villager[]) {
+      const a = tale.cast[v], k = captive(v); if (lab) { a.show(false); continue } a.show(true); a.goal = undefined
+      if (k) { a.feel('fear').place(CAGE[k].x, CAGE[k].z, Math.atan2(LAIR[k].x - CAGE[k].x, LAIR[k].z - CAGE[k].z), .3); a.idle = 'Float' } else { const [x, z] = REST_AT[v]; a.feel().place(WOOD_FIRE.x + x, WOOD_FIRE.z + z, Math.atan2(-x, -z)); a.idle = 'Idle' }
+      a.play(a.idle, 0); folkCol[v][0] = k ? 1e4 : WOOD_FIRE.x + REST_AT[v][0]; folkCol[v][1] = WOOD_FIRE.z + REST_AT[v][1]
+    }
+  }
+  /** อัศวินที่เพิ่งล้ม: รอเก็บกุญแจแล้วไปช่วยคน */
+  let freed: Element | undefined, gossip = 0
   /** ระดับของป่า: เลเวลเกินแล้วลูกกระจ๊อกให้ EXP น้อยลงเรื่อย ๆ */
   const WOOD_LEVEL = 6
   // ---------- ห้องทดสอบ: ศัตรูที่เลือกสู้ ----------
@@ -173,29 +195,65 @@ async function start() {
   for (const k of knights) k.onDefeat = at => {
     if (lab) { fx.clear(); win(`ล้ม${k.name}ได้แล้ว`); return }
     save.keys = [...(save.keys ?? []), k.k]; locked = false; fx.clear(); gainExp(Math.round(KNIGHT.exp * hero.max.find)); cinders.release(at, 20)
-    fall(at, KNIGHTS[k.k] && LAIR[k.k] ? { fire: 0xff5a2a, ice: 0x6ad4ff, shock: 0xffe24a }[k.k] : 0, shard({ fire: 0xff4a1a, ice: 0x5ac8ff, shock: 0xffd42a }[k.k]), () => { forest.set(save.keys!, !!save.door); hud.got('ได้ชิ้นส่วนกุญแจ', { fire: 'เสี้ยวเพลิง', ice: 'เสี้ยวน้ำแข็ง', shock: 'เสี้ยวอัสนี' }[k.k], art(k.k, KEY_SVG)); sfx.play('victory') })
+    fall(at, KNIGHTS[k.k] && LAIR[k.k] ? { fire: 0xff5a2a, ice: 0x6ad4ff, shock: 0xffe24a }[k.k] : 0, shard({ fire: 0xff4a1a, ice: 0x5ac8ff, shock: 0xffd42a }[k.k]), () => { forest.set(save.keys!, !!save.door); hud.got('ได้ชิ้นส่วนกุญแจ', { fire: 'เสี้ยวเพลิง', ice: 'เสี้ยวน้ำแข็ง', shock: 'เสี้ยวอัสนี' }[k.k], art(k.k, KEY_SVG)); sfx.play('victory'); freed = k.k; for (const o of knights) o.harden(save.keys!.length) })
   }
   const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
-  /** เข้าป่าครั้งแรก: เห็นลำแสงสามธาตุกับประตูของราชา */
+  const lead = () => { hud.curtain(false); cam.yaw = hero.facing + Math.PI; cam.target.copy(hero.root.position).setY(1.1); snapCam() }
+  /** ให้ผู้เล่นกับชาวบ้านยืนคุยกันข้างกองไฟ */
+  const meet = (v: Villager, d = 1.5) => { const a = tale.cast[v], [x, z] = REST_AT[v], n = Math.hypot(x, z), at = V3(WOOD_FIRE.x + x + x / n * d, 0, WOOD_FIRE.z + z + z / n * d); hero.place(at, Math.atan2(a.pos.x - at.x, a.pos.z - at.z)); a.look(at); a.root.rotation.y = a.face }
+  /** เข้าป่าครั้งแรก: เจอชาวบ้านที่หนีรอดมาได้ */
   const woodScene = function* (): Script {
     tale.cut(V3(4, 3.4, -84), V3(0, 1.2, -91), V3(1.5, 2.2, -86), V3(0, 1.1, -91), 6, 44); yield* tale.tell('รอยไหม้พาเจ้ามาถึงป่าสไลม์')
-    tale.cut(V3(0, 15, -82), V3(0, 5, -36), V3(0, 24, -66), V3(0, 4, -10), 9, 58); yield* tale.tell('ราชาสไลม์กลืนทุกสิ่งที่ผ่านเข้ามา แม้แต่ขบวนของปีศาจ')
-    const L = LAIR.ice; tale.cut(V3(L.x - 9, 4.4, L.z - 9), V3(L.x, 1.8, L.z), V3(L.x - 5.5, 2.4, L.z - 6), V3(L.x, 2, L.z), 7, 42); yield* tale.tell('มันแบ่งธาตุทั้งสามให้อัศวินของมันเฝ้าป่า ตนละชิ้นส่วนกุญแจ')
-    tale.cut(V3(KING_DOOR.x - 6, 2.2, KING_DOOR.z - 13), V3(KING_DOOR.x, 2.8, KING_DOOR.z), V3(KING_DOOR.x - 2, 1.8, KING_DOOR.z - 9), V3(KING_DOOR.x, 3, KING_DOOR.z), 7, 46); yield* tale.tell('ประตูบานนี้ คือทางเดียวที่ทอดลงใต้')
+    tale.cut(V3(0, 15, -82), V3(0, 5, -36), V3(0, 24, -66), V3(0, 4, -10), 9, 58); yield* tale.tell('ในป่ามีควันไฟ… ยังมีใครรอดอยู่')
+    hud.curtain(true, '#000'); yield .5; settle(); meet('baker'); hud.curtain(false)
+    yield* tale.talk('baker', 'ท่านอัศวิน!? ข้านึกว่าท่านตายไปในกองเพลิงแล้ว', .8, 'joy'); yield* tale.talk('baker', 'คืนนั้นพวกเราหนีเข้าป่ามาได้แค่หยิบมือ แต่ฝูงสไลม์มันตามมาจับไปทีละคน', -.8, 'sad')
+    const C = CAGE.ice, L = LAIR.ice, k = 7 / Math.hypot(L.x - C.x, L.z - C.z), n = V3((L.x - C.x) * k, 0, (L.z - C.z) * k); tale.cut(V3(C.x + n.x, 2.6, C.z + n.z), V3(C.x, .9, C.z), V3(C.x + n.x * .55, 1.6, C.z + n.z * .55), V3(C.x, .9, C.z), 7, 42)
+    yield* tale.say('คนขายขนมปัง', 'อัศวินสไลม์สามตนขังพวกเขาไว้ ทั้งเจ้าหนู คนตัดไม้ แล้วก็ยายชาวประมง'); tale.cut(V3(L.x - 8, 6, L.z - 9), V3(L.x, .5, L.z), V3(L.x - 6, 4.6, L.z - 8), V3(L.x, .5, L.z), 7, 46); yield* tale.say('คนขายขนมปัง', 'ตัวมันซ่อนอยู่ใต้ผนึก ต้องแก้ผนึกให้ได้ก่อน มันถึงจะยอมโผล่หัวออกมา')
+    tale.cut(V3(KING_DOOR.x - 6, 2.2, KING_DOOR.z - 11), V3(KING_DOOR.x, 2.8, KING_DOOR.z), V3(KING_DOOR.x - 2, 1.8, KING_DOOR.z - 8), V3(KING_DOOR.x, 3, KING_DOOR.z), 7, 46); yield* tale.say('คนขายขนมปัง', 'ส่วนราชาของมันอยู่หลังประตูใต้ป่า ใครจะลงใต้ก็ต้องผ่านมันไป')
+    yield* tale.talk('baker', 'ได้โปรดเถอะท่าน ช่วยพวกเขาด้วย', .8, 'sad')
   }
-  /** จี้ของเจ้าหญิง: ภาพที่ค้างอยู่ในจี้ */
+  /** ผนึกแตก: อัศวินผุดขึ้นมากลางลาน */
+  const sealScene = function* (k: Element): Script {
+    const L = LAIR[k], C = CAGE[k], n = V3(L.x - C.x, 0, L.z - C.z).normalize(), q = knights.find(o => o.k === k)!, at = (d: number, h: number, s = 0) => V3(L.x + n.x * d + n.z * s, h, L.z + n.z * d - n.x * s)
+    tale.cut(at(8.5, 4.2, 3), at(0, .8), at(7, 2.6, 2.4), at(0, 1.4), 4.5, 46); yield .9; q.emerge(); yield () => q.up; yield .5
+  }
+  /** ช่วยคนออกจากก้อนเมือก */
+  const freeScene = function* (k: Element): Script {
+    const v = HELD[k], a = tale.cast[v], C = CAGE[k], L = LAIR[k], n = V3(L.x - C.x, 0, L.z - C.z).normalize(), f = Math.atan2(n.x, n.z)
+    hud.curtain(true, '#000'); yield .4; hero.place(V3(C.x + n.x * 2.7, 0, C.z + n.z * 2.7), f + Math.PI); a.feel('fear').place(C.x, C.z, f, .3); a.idle = 'Float'; hud.curtain(false)
+    tale.cut(V3(C.x + n.x * 5.4 + n.z * 2.4, 2.3, C.z + n.z * 5.4 - n.x * 2.4), V3(C.x, .9, C.z), V3(C.x + n.x * 4.4 + n.z * 2.2, 1.8, C.z + n.z * 4.4 - n.x * 2.2), V3(C.x, .9, C.z), 3, 42); yield .8; riddles.free(k); yield .55; a.place(C.x, C.z, f); a.idle = 'Idle'; a.act('Cheer', 1); yield 1.2
+    if (k === 'fire') { yield* tale.talk(v, 'พี่อัศวิน! หนูรู้อยู่แล้วว่าพี่ต้องมา!', .7, 'joy'); yield* tale.talk(v, 'คืนนั้นหนูเห็นราชาปีศาจพาพี่เจ้าหญิงบินข้ามป่า พี่เขาโยนของวิบวับลงมาด้วย', -.7, 'calm'); yield* tale.talk(v, 'แต่ราชาสไลม์มันกลืนลงท้องไปแล้ว ต้องไปเอาคืนมานะ!') }
+    else if (k === 'ice') { yield* tale.talk(v, 'หนาวเข้ากระดูกเลย… ขอบใจมากท่าน', .7, 'smile'); yield* tale.talk(v, 'ข้าตัดไม้ป่านี้มาทั้งชีวิต ประตูศิลาทางใต้ไม่เคยปิด จนราชาสไลม์มันมา', -.7, 'calm'); yield* tale.talk(v, 'ข้าก่อกองไฟไว้หน้าประตูนั่น พักให้หายเหนื่อยก่อนค่อยเข้าไปล่ะ') }
+    else { yield* tale.talk(v, 'โอย… ผมยายตั้งไปหมดทั้งหัวแล้ว', .7, 'smile'); yield* tale.talk(v, 'ยายมาจากเมืองท่าม่านหมอก มีเรือสีดำมาเทียบท่าตั้งแต่คืนที่ฟ้าแดง', -.7, 'calm'); yield* tale.talk(v, 'คนบนเรือไม่มีเงาสักคน… พวกมันรอใครบางคนอยู่', undefined, 'fear') }
+    tale.hush(); hud.curtain(true, '#000'); yield .5
+  }
+  /** จี้ในท้องราชาสไลม์ แล้วกลับไปหาชาวบ้าน */
   const pendantScene = function* (): Script {
-    const p = hero.root.position.clone(), f = hero.facing, P = tale.princess, at = V3(LAIR.shock.x + 24, 0, LAIR.shock.z + 13)
+    const p = hero.root.position.clone(), f = hero.facing
     tale.cut(p.clone().add(V3(Math.sin(f + .5) * 3, 1.5, Math.cos(f + .5) * 3)), p.clone().setY(1), p.clone().add(V3(Math.sin(f + .4) * 2.3, 1.35, Math.cos(f + .4) * 2.3)), p.clone().setY(1.05), 5, 40)
-    yield* tale.tell('จี้เส้นนี้… เจ้าหญิงสวมมันอยู่ในคืนนั้น'); hud.curtain(true, '#fff4dc'); sfx.play('holy'); yield .7
-    setZone('forest'); applyMood('ruins'); hero.hidden = true; brood.root.visible = false; for (const k of knights) k.vanish(); P.show(true).place(at.x, at.z, Math.PI * .5); P.sad(true); tale.cut(at.clone().add(V3(3.2, 1.5, 1.6)), at.clone().setY(1.05), at.clone().add(V3(2.3, 1.35, 1.1)), at.clone().setY(1.12), 9, 38); yield .1; hud.curtain(false); yield .7
-    yield* tale.say('เจ้าหญิง', 'ใครก็ได้… ถ้าเก็บจี้นี้ได้ ฟังฉันที', 1.35)
-    yield* tale.say('เจ้าหญิง', 'พวกมันพาฉันลงใต้ ไปเมืองท่าม่านหมอก มีเรือสีดำรออยู่ที่นั่น', 1.35)
-    tale.cut(at.clone().add(V3(1.7, 1.25, -.7)), at.clone().setY(1.12), at.clone().add(V3(1.4, 1.22, -.5)), at.clone().setY(1.14), 8, 36); yield* tale.say('เจ้าหญิง', 'ถ้าเรือออก… จะไม่มีใครตามฉันเจออีก', 1.35)
-    P.sad(false); yield* tale.say('เจ้าหญิง', 'แต่ฉันยังเชื่อนะ ว่าอัศวินของฉันจะมา', 1.35)
-    tale.hush(); hud.curtain(true, '#fff4dc'); yield .7
+    yield* tale.tell('ในซากเมือก มีบางอย่างส่องแสงอยู่'); yield* tale.tell('จี้ของเจ้าหญิง… นางโยนมันลงมา ให้เจ้าตามรอยไป'); hud.curtain(true, '#000'); yield .7
+    setZone('forest'); settle(); meet('child', 1.7); hero.turn(tale.cast.child.pos); hud.curtain(false); yield* tale.talk('child', 'นั่นไง! ของพี่เจ้าหญิงจริง ๆ ด้วย!', .8, 'joy')
+    for (const v of ['baker', 'fisher', 'lumber'] as Villager[]) tale.cast[v].look(hero.root.position)
+    yield* tale.talk('fisher', 'ถ้านางถูกพาลงใต้ ก็มีแต่เรือดำลำนั้นแหละ มันจะออกเมื่อหมอกลงจัด', .7, 'calm'); yield* tale.talk('lumber', 'ประตูเปิดแล้ว ทางลงใต้ไปเมืองท่าม่านหมอกโล่งแล้วล่ะ', -.6)
+    yield* tale.talk('baker', 'พวกเราจะเฝ้ากองไฟรออยู่ตรงนี้ พานางกลับมาให้ได้นะ', .8, 'smile'); tale.hush(); hud.curtain(true, '#000'); yield .6
   }
-  const endVision = () => { hero.hidden = false; brood.root.visible = true; tale.princess.show(false); if (zone !== 'arena') setZone('arena'); hero.place(hero.root.position.clone(), hero.facing); cam.target.copy(hero.root.position).setY(1.1); snapCam(); hud.curtain(false); save.pendant = true; writeSave(); hud.got('ได้ของสำคัญ', 'จี้ของเจ้าหญิง', art('ice', PENDANT_SVG)); sfx.play('victory') }
+  const endVision = () => { if (zone !== 'forest') setZone('forest'); settle(); brood.scatter(woodHaven); wipe(); hero.place(WOOD_FIRE.clone().add(V3(-1.3, 0, -2.6)), WOOD_FACE); lead(); hud.curtain(false); save.pendant = true; save.south = false; save.hearth = 'forest'; writeSave(); hud.got('ได้ของสำคัญ', 'จี้ของเจ้าหญิง', art('ice', PENDANT_SVG)); sfx.play('victory') }
+  /** คุยกับชาวบ้านที่กองไฟ */
+  const chat = function* (v: Villager): Script {
+    const a = tale.cast[v]; a.look(hero.root.position); hero.turn(a.pos); yield .2; const say = (t: string, side?: number) => tale.talk(v, t, side)
+    if (v === 'baker') {
+      const left = KINDS.filter(k => !riddles.done.has(k)), n = save.keys?.length ?? 0
+      if (save.king) yield* say('ขนมปังก้อนนี้เก็บไว้ให้เจ้าหญิงนะ พานางกลับมากินด้วยกัน', .8)
+      else if (n >= 3) yield* say('ได้กุญแจครบแล้ว! ประตูอยู่ใต้สุดของป่า มีกองไฟให้พักอยู่ข้างหน้า', .8)
+      else if (!left.length) yield* say('ผนึกแตกหมดแล้ว เหลือแค่ปราบอัศวินของมัน ระวังตัวด้วยล่ะ', .8)
+      else { const k = left[gossip++ % left.length]
+        if (k === 'fire') { yield* say('ผนึกเพลิงอยู่ทางตะวันตก เอาไฟจากกลางลานไปจุดกระถางในป่าให้ครบสามใบ', .8); yield* say('ไฟในมือดับเร็วนัก ใบที่อยู่ไกลต้องต่อไฟจากกระถางที่จุดไว้แล้ว') }
+        else if (k === 'ice') { yield* say('ผนึกน้ำแข็งอยู่ทางตะวันออก ดันก้อนน้ำแข็งแล้วมันจะไถลไปจนกว่าจะชน', .8); yield* say('ต้องให้มันไปหยุดบนแท่นทองให้ครบ ระหว่างทางมีกระดานเล็กให้ลองมือก่อน') }
+        else { yield* say('ผนึกอัสนีอยู่ทางตะวันตกเฉียงใต้ หัวเสาหายไปสองอัน ฝูงสไลม์คงลากไปทิ้งแถวใต้ป่า', .8); yield* say('ใส่ครบแล้วหมุนเสาให้สายฟ้าวิ่งผ่านทุกต้น ก่อนไปจบที่แก่นตรงกลาง') } }
+    } else if (v === 'child') yield* say(save.king ? 'โตขึ้นหนูจะปราบสไลม์ให้ได้แบบพี่เลย!' : 'ราชาสไลม์ชอบขโมยท่าของอัศวินมันมาใช้ หนูแอบเห็นด้วยแหละ!', .8)
+    else if (v === 'lumber') yield* say(save.king ? 'ทางใต้หมอกหนา เดินตามป้ายไปนะท่าน' : 'มีถ่านไฟเก่าซ่อนอยู่ในป่านี้สามแห่ง ลองเดินออกนอกทางดูบ้าง', .8)
+    else yield* say(save.king ? 'ถึงท่าเรือแล้ว อย่าเชื่อคนที่ไม่มีเงาเชียวนะ' : 'ราชาสไลม์ตัวใหญ่ก็จริง แต่ตอนมันมึนหลังกลิ้งชนขอบลานน่ะ ฟันได้เต็มที่เลย', .8)
+  }
   // เซฟจากระบบเก่า (จ่ายถ่านไฟซื้อแต้ม): แต้มที่อัพไว้ยังอยู่ คิดเลเวลจากแต้มนั้น ถ่านไฟที่เหลือกลายเป็น EXP
   if (save.level === undefined) { save.level = 1 + Math.ceil(spentOf(save.build ?? {}) / POINTS); save.exp = save.embers ?? 0; delete save.embers }
   const climb = () => { while (save.level! < LEVEL_MAX && save.exp! >= needOf(save.level!)) { save.exp! -= needOf(save.level!); save.level!++ } if (save.level! >= LEVEL_MAX) save.exp = 0 }
@@ -212,12 +270,14 @@ async function start() {
   // แผนที่เปลี่ยนรูปได้: กอง EXP ที่ตกอยู่ในเซฟเก่าต้องอยู่ในที่ที่เดินถึง
   if (save.lost?.zone === 'forest') { const q = new THREE.Vector3(save.lost.x, 0, save.lost.z); for (let i = 0; i < 8; i++) collide(q, 1, forest.col); save.lost.x = q.x; save.lost.z = q.z }
   const showLost = () => cinders.drop(save.lost && (save.lost.zone ?? 'ruins') === zone ? new THREE.Vector3(save.lost.x, 0, save.lost.z) : undefined)
+  riddles.onSolve = k => { save.seals = [...riddles.done]; writeSave(); sfx.play('holy'); shakeCam(.4); tale.play(sealScene(k), lead) }
+  settle()
   hud.build = save.build ?? {}; showExp(); showLost()
   horde.onSlain = (at, big) => { if (!growing()) return; const n = Math.round((big ? RUINS.brute.exp : RUINS.imp.exp) * hero.max.find); gainExp(n); cinders.release(at, big ? 14 : 5) }
   hud.onSpend = add => {
     const b: Build = { ...save.build }; for (const k of Object.keys(add) as StatKey[]) b[k] = (b[k] ?? 0) + add[k]!
     save.build = b; hud.build = b; showExp(); writeSave(); hero.grow(b, inv.bonus()); hero.refill()
-    const p = hero.root.position; sfx.play('holy'); cinders.release((zone === 'forest' ? WOOD_FIRE : PYRE).clone().setY(.6), 24); skillFx.motes(p.clone().setY(.6), 50, 0xffa040, 2.6, .5, 1.2, 1.8); skillFx.pulse(p, 2.6, 0xffb050); skillFx.flash(p, 0xffa040, 10)
+    const p = hero.root.position; sfx.play('holy'); cinders.release((zone === 'forest' ? homeFire() : PYRE).clone().setY(.6), 24); skillFx.motes(p.clone().setY(.6), 50, 0xffa040, 2.6, .5, 1.2, 1.8); skillFx.pulse(p, 2.6, 0xffb050); skillFx.flash(p, 0xffa040, 10)
   }
   if (lab) hud.onSet = b => { save.build = b; hud.build = b; writeSave(); hero.grow(b, inv.bonus()); hero.refill(); sfx.play('lock') }
   hero.onQuake = v => { cam.shake = Math.max(cam.shake, v) }
@@ -286,10 +346,10 @@ async function start() {
   addEventListener('resize', resize); resize()
   // เตรียม shader ของทั้งสองฉากไว้ก่อน จะได้ไม่กระตุกตอนเข้าห้องบอส
   for (const z of [...(story ? ['kingdom', 'siege'] : []), ...(lab ? ['siege', 'forest', 'arena', 'camp'] : inWood ? ['arena', 'ruins', 'forest'] : ['arena', 'forest', 'ruins'])] as Zone[]) {
-    setZone(z); story?.warm(true); demon?.show(true).warmFx(true); horde.warm(true); if (z === 'arena') boss.warm(); if (z === 'forest') { hero.place(WOOD_START, WOOD_FACE); cam.target.copy(WOOD_START); snapCam(); brood.warm(WOOD_START); fx.warm(); tale.princess.show(true).place(WOOD_START.x + 1, WOOD_START.z); for (const k of knights) k.warm(true) } hero.warm(true); divine.warm(!!story || lab)
+    setZone(z); story?.warm(true); demon?.show(true).warmFx(true); horde.warm(true); if (z === 'arena') { boss.warm(); kingFx.warm() } if (z === 'forest') { hero.place(woodStart(), WOOD_FACE); cam.target.copy(woodStart()); snapCam(); brood.warm(woodStart()); fx.warm(); for (const k of knights) k.warm(true) } hero.warm(true); divine.warm(!!story || lab)
     renderer.setRenderTarget(composer.renderTarget1); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); composer.render()
   }
-  hero.warm(false); story?.warm(false); horde.warm(false); divine.clear(); brood.clear(); fx.clear(); tale.princess.show(false); for (const k of knights) k.warm(false); hero.place(START, START_FACE); cam.target.copy(START).setY(1.1); if (inWood) cam.yaw = START_FACE + Math.PI; snapCam(); boss.reset(); if (lab) endBout()
+  hero.warm(false); story?.warm(false); horde.warm(false); divine.clear(); brood.clear(); fx.clear(); kingFx.clear(); settle(); for (const k of knights) k.warm(false); hero.place(START, START_FACE); cam.target.copy(START).setY(1.1); if (inWood) cam.yaw = START_FACE + Math.PI; snapCam(); boss.reset(); if (lab) endBout()
   // ---------- เมนูหลัก หยุดเกม และประตูเลือกบอส ----------
   const ZONES: Partial<Record<Zone, string>> = { forest: 'ป่าสไลม์' }, bouts: Bout[] = [...KINDS.map(k => ({ id: k, name: KNIGHTS[k].name, tint: { fire: '#ff6a3a', ice: '#6ad4ff', shock: '#ffe24a' }[k], mini: true })), { id: 'slime', name: BOSS_NAME, tint: '#ff8ad0', mini: false }, { id: 'king', name: 'ราชาปีศาจ', tint: '#ff4a2a', mini: false }]
   const menu = new Menu({
@@ -304,7 +364,7 @@ async function start() {
   let front = 0
   if (lab) { bouts.forEach(b => { b.pic = portrait(b.id) }); snapCam() }
   if (lab || ask !== null || straight || (save.story === undefined && chapter === 'done')) story?.begin(chapter)
-  else { front = 1; if (story) hero.hidden = true; else hero.sit(inWood ? WOOD_FIRE : PYRE); menu.open('main') }
+  else { front = 1; if (story) hero.hidden = true; else hero.sit(inWood ? homeFire() : PYRE); menu.open('main') }
   bar.classList.add('done')
 
   const frame = (dt: number) => {
@@ -331,19 +391,21 @@ async function start() {
       if (!manual) cam.pitch += (.5 - cam.pitch) * Math.min(1, 1.5 * dt)
     }
 
-    hero.update(wdt, cam.yaw, colOf(), locked && prey ? prey.focus : undefined); tale.update(dt); if (story?.on) story.update(wdt, () => take('use')); else if (zone === 'forest' && !tale.on) { if (!lab && !brood.haven) brood.scatter(woodHaven); brood.calm = !!foe(); brood.update(wdt); for (const k of knights) k.update(wdt); fx.update(wdt, camera.position) } else if (bout === 'king') { if (won) { demon!.update(wdt); demon!.effects(wdt) } else { demon!.tickFoe(wdt, true); if (demon!.broken) { win('ราชาปีศาจเข่าทรุดแล้ว'); demon!.rest(); demon!.act('Stagger', 1, true, .1); skillFx.motes(demon!.pos.clone().setY(1.8), 40, 0xff3a1a, 3, .6, 1.2, -1); shakeCam(1) } } } else if (city() && !(menu.front && story)) { if (!horde.roaming) horde.scatter(haven); horde.update(wdt, true) }
+    // บนลานปริศนา: กล้องยกสูงให้เห็นทั้งกระดาน
+    const plot = zone === 'forest' && !fight && !tale.on && !locked ? riddles.view(p) : undefined; if (plot && !manual) cam.pitch += (.98 - cam.pitch) * Math.min(1, 2 * dt); else if (!plot && plotted) cam.pitch = Math.min(cam.pitch, .5); plotted = !!plot
+    hero.update(wdt, cam.yaw, colOf(), locked && prey ? prey.focus : undefined); tale.update(dt); if (story?.on) story.update(wdt, () => take('use')); else if (zone === 'forest' && tale.on) { for (const k of knights) if (!k.up || k.dead) k.update(dt); riddles.update(dt); fx.update(dt, camera.position) } else if (zone === 'forest') { riddles.update(wdt); if (!lab && !brood.haven) brood.scatter(woodHaven); brood.calm = !!foe(); brood.update(wdt); for (const k of knights) k.update(wdt); fx.update(wdt, camera.position) } else if (bout === 'king') { if (won) { demon!.update(wdt); demon!.effects(wdt) } else { demon!.tickFoe(wdt, true); if (demon!.broken) { win('ราชาปีศาจเข่าทรุดแล้ว'); demon!.rest(); demon!.act('Stagger', 1, true, .1); skillFx.motes(demon!.pos.clone().setY(1.8), 40, 0xff3a1a, 3, .6, 1.2, -1); shakeCam(1) } } } else if (city() && !(menu.front && story)) { if (!horde.roaming) horde.scatter(haven); horde.update(wdt, true) }
     if (!started && !told && (p.distanceTo(START) > .4 || hero.sitting)) { started = true; title.classList.add('gone') }
 
     // ---------- จุดโต้ตอบ ----------
     let prompt: [string, string] = ['', '']
     if (story?.on) prompt = story.ask ? ['talk', story.ask] : ['', '']
-    const hearth = lab && zone !== 'camp' ? undefined : zone === 'camp' ? FIRE : zone === 'ruins' ? PYRE : zone === 'forest' ? WOOD_FIRE : undefined, free = !told && !busy && !hero.dead && !menu.front, by = (q: THREE.Vector3, r: number) => Math.hypot(p.x - q.x, p.z - q.z) < r, go = () => hero.state === 'move' && take('use')
+    const hearth = lab && zone !== 'camp' ? undefined : zone === 'camp' ? FIRE : zone === 'ruins' ? PYRE : zone === 'forest' ? p.distanceTo(SOUTH_FIRE) < p.distanceTo(WOOD_FIRE) ? SOUTH_FIRE : WOOD_FIRE : undefined, free = !told && !busy && !hero.dead && !menu.front, by = (q: THREE.Vector3, r: number) => Math.hypot(p.x - q.x, p.z - q.z) < r, go = () => hero.state === 'move' && take('use')
     if (hearth && !told && !busy && !hero.dead) {
       const nearFire = Math.hypot(p.x - hearth.x, p.z - hearth.z) < 2.7, nearDoor = zone === 'camp' && Math.abs(p.x) < 1.8 && p.z < DOOR_Z + 2.4
       if (hero.sitting) prompt = rested ? ['', ''] : ['sit', '…']
       else if (nearFire) prompt = ['fire', '<kbd>F</kbd>นั่งพักข้างกองไฟ']
       else if (nearDoor) prompt = ['door', '<kbd>F</kbd>เลือกบอส']
-      if (nearFire && !hero.sitting && take('use')) hero.sit(hearth, () => { rested = true; hero.refill(); if (lab) boss.dead = false; boss.reset(); if (!lab) { save.hearth = zone; writeSave() } if (zone === 'ruins') horde.scatter(haven); if (zone === 'forest') { brood.scatter(woodHaven); wipe() } })
+      if (nearFire && !hero.sitting && take('use')) hero.sit(hearth, () => { rested = true; hero.refill(); if (lab) boss.dead = false; boss.reset(); if (!lab) { save.hearth = zone; save.south = hearth === SOUTH_FIRE; writeSave() } if (zone === 'ruins') horde.scatter(haven); if (zone === 'forest') { brood.scatter(woodHaven); wipe() } })
       else if (nearDoor && hero.state === 'move' && take('use')) menu.open('pick')
       if (!hero.sitting) rested = false
       if (rested !== gearOpen) { gearOpen = rested; hud.gear(rested ? hero : null) }
@@ -365,7 +427,14 @@ async function start() {
         else { prompt = ['unlock', '<kbd>F</kbd>ไขประตู']; if (go()) { save.door = true; writeSave(); forest.set(save.keys!, true); sfx.play('crown'); sfx.play('rumble', { vol: .6 }); shakeCam(.5); for (const c of [0xff5a2a, 0x6ad4ff, 0xffe24a]) skillFx.motes(KING_DOOR.clone().setY(3), 40, c, 6, 1.4, 1.2, .2); skillFx.flash(KING_DOOR.clone().setY(2.4), 0xfff0c0, 14) } }
       }
       for (const c of forest.caches) { if (save.caches?.includes(c.id) || !by(c.at, 1.9)) continue; prompt = ['cache' + c.id, '<kbd>F</kbd>หยิบถ่านไฟ']; if (go()) { save.caches = [...(save.caches ?? []), c.id]; gainExp(90); writeSave(); cinders.release(c.at, 24); sfx.play('holy') } }
-      if (!save.wood) { save.wood = true; writeSave(); tale.play(woodScene(), () => { cam.yaw = hero.facing + Math.PI; cam.target.copy(p).setY(1.1); snapCam() }) }
+      if (!foe()) {
+        const a = riddles.ask(p); if (a) { prompt = [a.id, a.text]; if (go()) a.act() }
+        for (const v of atCamp()) if (!a && !tale.on && by(tale.cast[v].pos, 1.6)) { prompt = ['chat' + v, '<kbd>F</kbd>คุย']; if (go()) tale.play(chat(v), lead) }
+      }
+      if (hero.state === 'move' && hero.grounded && !tale.on) {
+        if (!save.wood) { save.wood = true; writeSave(); tale.play(woodScene(), lead) }
+        else if (freed && !falls.length) { const k = freed; freed = undefined; tale.play(freeScene(k), () => { riddles.free(k, true); hero.place(hero.root.position.clone(), hero.facing); hud.curtain(false); lead() }) }
+      }
     }
     for (const c of forest.caches) c.light.visible = !save.caches?.includes(c.id)
     tickFalls(dt)
@@ -393,10 +462,10 @@ async function start() {
       deathT += dt
       if (deathT > .9 && deathT - dt <= .9) hud.banner('คุณตายแล้ว', 'dead')
       if (deathT > 4 && story?.on) { deathT = -1; story.retry() }
-      else if (deathT > 4 && !busy) { const wood = !lab && zone !== 'ruins', at = lab ? FIRE_SIDE : wood ? WOOD_START : HOME_START, f = lab ? Math.PI : wood ? WOOD_FACE : HOME_FACE; travel(lab ? 'camp' : wood ? 'forest' : 'ruins', at, f, () => { hero.respawn(at, f); if (lab) endBout(); boss.reset(); wipe(); if (wood) brood.scatter(woodHaven); else if (!lab) horde.scatter(haven); hud.banner('', '') }) }
+      else if (deathT > 4 && !busy) { const wood = !lab && zone !== 'ruins', at = lab ? FIRE_SIDE : wood ? woodStart() : HOME_START, f = lab ? Math.PI : wood ? WOOD_FACE : HOME_FACE; travel(lab ? 'camp' : wood ? 'forest' : 'ruins', at, f, () => { hero.respawn(at, f); if (lab) endBout(); boss.reset(); wipe(); if (wood) brood.scatter(woodHaven); else if (!lab) horde.scatter(haven); hud.banner('', '') }) }
     } else deathT = -1
 
-    if (zone === 'arena') { boss.update(wdt); arena.tick(dt, t) } else if (zone === 'camp') world.tick(dt, t); else if (zone === 'forest') forest.tick(dt, t, tale.shot ? camera.position : p); else kingdom.tick(dt, t)
+    if (zone === 'arena') { boss.update(wdt); kingFx.update(wdt, camera.position); arena.tick(dt, t) } else if (zone === 'camp') world.tick(dt, t); else if (zone === 'forest') forest.tick(dt, t, tale.shot ? camera.position : p); else kingdom.tick(dt, t)
     // เสียงไฟปะทุเป็นจังหวะ ดังขึ้นเมื่อเข้าใกล้กองไฟ
     const fireNear = hearth && !told ? 1 / (1 + Math.max(0, p.distanceTo(hearth) - 1.5) * .35) : 0
     if (fireNear > .05 && Math.random() < dt * 9) sfx.play('crackle', { pos: hearth, vol: .5 + Math.random() * .5, pitch: .7 + Math.random() * .8 })
@@ -409,8 +478,9 @@ async function start() {
     // ระหว่างสู้: มองกึ่งกลางระหว่างเรากับบอส และถอยกล้องตามระยะห่าง ให้เห็นทั้งคู่กับวงเตือนบนพื้น
     const sep = fight ? Math.hypot(p.x - prey!.pos.x, p.z - prey!.pos.z) : 0, eye = fight ? prey!.focus.clone() : p
     const focus = new THREE.Vector3(p.x, p.y * .6 + 1.1 + low * 1.8, p.z); if (fight) focus.lerp(eye.clone().setY(Math.min(eye.y, 3)), Math.min(.35, 4 / Math.max(sep, 1) * .35))
+    if (plot) { focus.x += (plot.x - focus.x) * .5; focus.z += (plot.z - focus.z) * .5 }
     cam.target.lerp(focus, 1 - Math.pow(.002, dt))
-    cam.dist += ((fight ? (story?.on ? 8.6 : 10.5) + Math.min(sep * .25, 5) : story?.on && story.crowd ? 11.5 : 8.5) + cam.zoom + (hero.judging ? 7 : 0) - cam.dist) * Math.min(1, (hero.judging ? 3.5 : 2) * dt)
+    cam.dist += ((fight ? (story?.on ? 8.6 : 10.5) + Math.min(sep * .25, 5) : story?.on && story.crowd ? 11.5 : plot ? 13.5 : 8.5) + cam.zoom + (hero.judging ? 7 : 0) - cam.dist) * Math.min(1, (hero.judging ? 3.5 : 2) * dt)
     // เรียกดาบยักษ์: ก้มกล้องลงให้เห็นดาบทั้งเล่ม แล้วค่อยกลับมุมเดิม
     low += ((hero.judging ? 1 : 0) - low) * Math.min(1, (hero.judging ? 6 : 1.6) * dt)
     let aimAt = cam.target, steep = 0
@@ -447,12 +517,25 @@ async function start() {
     // เมนูหลัก: ภาพข้างกองไฟ ตัวละครอยู่ครึ่งขวาของจอ กล้องแกว่งช้า ๆ เริ่มเล่นแล้วกล้องลอยกลับไปหลังตัว
     if (!menu.front) front = Math.max(0, front - dt / 1.6)
     if (front > 0 && !sh) {
-      const s = inWood ? -1 : 1, k = front * front * (3 - 2 * front), F = inWood ? WOOD_FIRE : PYRE, a = Math.atan2(1.9 * s, -1.2 * s) + Math.sin(t * .16) * .16, D = 5.2, mid = new THREE.Vector3(F.x + .7 * s, 1.05 + Math.sin(t * .23) * .08, F.z + 1.1 * s)
+      const s = inWood ? -1 : 1, k = front * front * (3 - 2 * front), F = inWood ? homeFire() : PYRE, a = Math.atan2(1.9 * s, -1.2 * s) + Math.sin(t * .16) * .16, D = 5.2, mid = new THREE.Vector3(F.x + .7 * s, 1.05 + Math.sin(t * .23) * .08, F.z + 1.1 * s)
       const eyeAt = mid.clone().add(new THREE.Vector3(Math.sin(a) * D, .55, Math.cos(a) * D)), side = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)).multiplyScalar(-Math.tan(camera.fov * Math.PI / 360) * camera.aspect * D * .42)
       camera.position.lerp(eyeAt, k); aimAt = aimAt.clone().lerp(mid.add(side), k)
     }
     const sk = cam.shake * cam.shake * .5; camera.position.add(new THREE.Vector3((Math.random() - .5) * sk, (Math.random() - .5) * sk, (Math.random() - .5) * sk)); camera.lookAt(aimAt)
     ;(zone === 'arena' ? arena : zone === 'camp' ? world : zone === 'forest' ? forest : kingdom).occlude(camera.position, sh ? [aimAt] : fight ? [p, prey!.pos] : [p], dt)
+    if (zone === 'forest' && !lab && !tale.on) for (const a of Object.values(tale.cast)) a.root.visible = a.pos.distanceTo(p) < 30 // ไกลแล้วไม่ต้องวาด
+    // มินิแมพ
+    const wild = zone === 'forest' && !lab, chart = told || menu.front || gearOpen ? undefined : wild ? charts.forest : zone === 'ruins' ? charts.city : undefined
+    if (chart) {
+      const L: Spot[] = []; if (save.lost && (save.lost.zone ?? 'ruins') === zone) L.push({ ...save.lost, icon: 'lost', far: true })
+      if (wild) {
+        for (const m of brood.list) if (Math.hypot(m.p.x - p.x, m.p.z - p.z) < 26) L.push({ x: m.p.x, z: m.p.z, icon: 'foe' }); L.push({ x: WOOD_EXIT.x, z: WOOD_EXIT.z, icon: 'exit' })
+        for (const q of riddles.pins(p)) L.push({ x: q.x, z: q.z, icon: q.kind, far: riddles.torch > 0 && q.kind === 'torch' }); for (const v of atCamp()) L.push({ ...REST_AT[v] && { x: tale.cast[v].pos.x, z: tale.cast[v].pos.z }, icon: 'folk' })
+        for (const k of KINDS) if (!save.keys?.includes(k)) L.push({ x: LAIR[k].x, z: LAIR[k].z, icon: k, far: true }, { ...CAGE[k], icon: 'cage' })
+        L.push({ x: KING_DOOR.x, z: KING_DOOR.z, icon: 'door', far: (save.keys?.length ?? 0) > 2 }, { x: SOUTH_FIRE.x, z: SOUTH_FIRE.z, icon: 'camp', far: true }, { x: WOOD_FIRE.x, z: WOOD_FIRE.z, icon: 'camp', far: true })
+      } else L.push({ x: CITY_EXIT.x, z: CITY_EXIT.z, icon: 'exit', far: true }, { x: PYRE.x, z: PYRE.z, icon: 'camp', far: true })
+      map.draw(chart, p, cam.yaw, hero.facing, L, t); map.hold(wild ? riddles.torch / riddles.burn : 0, wild ? riddles.held : 0)
+    } else { map.draw(undefined, p, 0, 0, [], t); map.hold(0, 0) }
     hud.foes(city() ? horde.bars() : zone === 'forest' ? brood.bars() : [], camera); hud.reticle(locked && prey ? prey.focus.clone().project(camera) : null)
     const sd = MOODS[zone].sunDir, sc = sh ? aimAt : p; star.position.set(sc.x + sd[0], sd[1], sc.z + sd[2]); star.target.position.set(sc.x, 0, sc.z); star.target.updateMatrixWorld()
     impact.update(wdt, renderer.domElement.height); skillFx.update(wdt, renderer.domElement.height); divine.update(wdt); cinders.update(dt, p)
@@ -478,6 +561,6 @@ async function start() {
     before = 0
     if (avg > 1 / 45 && level < LEVELS.length - 1) { before = avg; setLevel(level + 1) }
   })
-  if (import.meta.env.DEV) Object.assign(window, { __game: { menu, fight, endBout, demon, get bout() { return bout }, get won() { return won }, get story() { return story }, forest, brood, knights, fx, tale, falls, horde, go: (z: Zone, x: number, zz: number, f = 0) => { setZone(z); hero.place(new THREE.Vector3(x, 0, zz), f) }, inv, save, cinders, gainExp, kingdom, hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, skillFx, giveOutfit, OUTFITS, composer, divine, get zone() { return zone }, get level() { return level }, setLevel } })
+  if (import.meta.env.DEV) Object.assign(window, { __game: { menu, fight, endBout, demon, get bout() { return bout }, get won() { return won }, get story() { return story }, forest, brood, riddles, settle, knights, fx, tale, falls, horde, go: (z: Zone, x: number, zz: number, f = 0) => { setZone(z); hero.place(new THREE.Vector3(x, 0, zz), f) }, inv, save, cinders, gainExp, kingdom, hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, skillFx, giveOutfit, OUTFITS, composer, divine, get zone() { return zone }, get level() { return level }, setLevel } })
 }
 start().catch(e => { bar.textContent = String(e); console.error(e) })

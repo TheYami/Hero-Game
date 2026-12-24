@@ -11,11 +11,11 @@ import type { AimTarget, Player } from './player.ts'
 import { JellyWave, waveMat } from './slimefx.ts'
 
 export const KNIGHTS: Record<Element, { name: string; hp: number; tint: string }> = {
-  fire: { name: 'อัศวินสไลม์เพลิง', hp: 680, tint: 'linear-gradient(90deg, #ff3a1a, #ffb04a)' },
-  ice: { name: 'อัศวินสไลม์น้ำแข็ง', hp: 640, tint: 'linear-gradient(90deg, #3a9aff, #c0f4ff)' },
-  shock: { name: 'อัศวินสไลม์อัสนี', hp: 600, tint: 'linear-gradient(90deg, #e09a10, #fff07a)' },
+  fire: { name: 'อัศวินสไลม์เพลิง', hp: 980, tint: 'linear-gradient(90deg, #ff3a1a, #ffb04a)' },
+  ice: { name: 'อัศวินสไลม์น้ำแข็ง', hp: 920, tint: 'linear-gradient(90deg, #3a9aff, #c0f4ff)' },
+  shock: { name: 'อัศวินสไลม์อัสนี', hp: 860, tint: 'linear-gradient(90deg, #e09a10, #fff07a)' },
 }
-export const KNIGHT = { exp: 130, scale: 1.65, slash: 18, slam: 26, wave: 18, spin: 14, charge: 26, stab: 13, spike: 20, hammer: 18, quake: 18, bolt: 20, burst: 24, enrage: .5, poise: 170, stagger: 1.5 }
+export const KNIGHT = { /** แต่ละตนที่ล้มไปแล้ว ตนถัดไปแข็งขึ้นเท่านี้ */ grow: .32, exp: 130, scale: 1.65, slash: 18, slam: 26, wave: 18, spin: 14, charge: 26, stab: 13, spike: 20, hammer: 18, quake: 18, bolt: 20, burst: 24, enrage: .5, poise: 170, stagger: 1.5 }
 type V3 = [number, number, number]
 type Co = Generator<number, void, unknown>
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), C = (k: Element) => ELEMENTS[k].c
@@ -27,7 +27,7 @@ interface Mark { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; t: n
 interface Crescent { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; dir: THREE.Vector3; t: number; hit: boolean; pool: number }
 /** วงเตือน แอ่งธาตุ คลื่นไฟ หนามน้ำแข็ง และสายฟ้า */
 export class ElementFx {
-  root = new THREE.Group(); burst = new Burst(300)
+  root = new THREE.Group(); burst = new Burst(300); /** ตัวคูณดาเมจของคลื่นไฟ */ mul = 1
   private pools: Pool[] = []; private marks: Mark[] = []; private cuts: Crescent[] = []; private spikes: { m: THREE.Mesh; t: number }[] = []; private bolts: { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; t: number }[] = []; private rings: { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; t: number; dur: number; r: number }[] = []; private waves: { w: JellyWave; dmg: number; el: Element }[] = []; private burnT = 0; private t = 0
   private spikeMat = new THREE.MeshPhysicalMaterial({ color: 0xbfeaff, roughness: .1, clearcoat: 1, flatShading: true, emissive: 0x3aa8ff, emissiveIntensity: .45 }); private spikeGeo: THREE.BufferGeometry; private disc = new THREE.CircleGeometry(1, 64); private quad = new THREE.PlaneGeometry(1, 1, 1, 1); private boltGeo = new THREE.PlaneGeometry(1.6, 16).translate(0, 8, 0); private cutGeo: THREE.BufferGeometry
   constructor(private hero: Player, private stage: Stage) {
@@ -66,7 +66,7 @@ export class ElementFx {
       else if (o.el === 'ice') { if (on) h.slip = .15 }
       else { const c = o.t % 1.8; M.emissiveIntensity = c > 1.35 ? .5 + (Math.sin(this.t * 60) * .5 + .5) * .8 : .05; if (c < dt && o.t > 1) { this.burst.emit(at.clone().setY(.2), 5, C('shock'), 5); if (on && h.hurt(BOSS.zap, at, 4)) this.stage.sfx('zap', p) } }
     }
-    for (const c of [...this.cuts]) { c.t += dt; c.m.position.addScaledVector(c.dir, dt); const u = c.m.material.uniforms; u.uT.value += dt; u.uK.value = Math.min(1, c.t * 8) * Math.min(1, (1.25 - c.t) * 5); const q = c.m.position; press.stamp(q.x, q.z, 1.3, .7); if ((c.pool -= dt) <= 0) { c.pool = .16; this.pool('fire', q, .7, 2.2) } if (!c.hit && p.y < 1.25 && Math.hypot(p.x - q.x, p.z - q.z) < 1.35 && h.hurt(KNIGHT.wave, q.clone().addScaledVector(c.dir, -.1), 7)) { c.hit = true; this.stage.shake(.25) } if (c.t > 1.25) { c.m.removeFromParent(); c.m.material.dispose(); this.cuts.splice(this.cuts.indexOf(c), 1) } }
+    for (const c of [...this.cuts]) { c.t += dt; c.m.position.addScaledVector(c.dir, dt); const u = c.m.material.uniforms; u.uT.value += dt; u.uK.value = Math.min(1, c.t * 8) * Math.min(1, (1.25 - c.t) * 5); const q = c.m.position; press.stamp(q.x, q.z, 1.3, .7); if ((c.pool -= dt) <= 0) { c.pool = .16; this.pool('fire', q, .7, 2.2) } if (!c.hit && p.y < 1.25 && Math.hypot(p.x - q.x, p.z - q.z) < 1.35 && h.hurt(Math.round(KNIGHT.wave * this.mul), q.clone().addScaledVector(c.dir, -.1), 7)) { c.hit = true; this.stage.shake(.25) } if (c.t > 1.25) { c.m.removeFromParent(); c.m.material.dispose(); this.cuts.splice(this.cuts.indexOf(c), 1) } }
     for (const s of [...this.spikes]) { s.t += dt; s.m.position.y = s.t < .1 ? -2 + s.t * 20 : s.t < .75 ? 0 : -(s.t - .75) * 7; if (s.t > 1.1) { s.m.removeFromParent(); this.spikes.splice(this.spikes.indexOf(s), 1) } }
     for (const b of [...this.bolts]) { b.t += dt; b.m.material.uniforms.uK.value = 1 - b.t / .28; b.m.material.uniforms.uT.value = Math.floor(b.t * 24) + b.m.position.x; b.m.rotation.y = Math.atan2(cam.x - b.m.position.x, cam.z - b.m.position.z); if (b.t > .28) { b.m.removeFromParent(); b.m.material.dispose(); this.bolts.splice(this.bolts.indexOf(b), 1) } }
     for (const r of [...this.rings]) { r.t += dt; const k = Math.min(1, r.t / r.dur); r.m.scale.setScalar(.4 + (r.r - .4) * (1 - (1 - k) ** 2)); r.m.material.uniforms.uK.value = k; if (k >= 1) { r.m.removeFromParent(); r.m.material.dispose(); this.rings.splice(this.rings.indexOf(r), 1) } }
@@ -167,18 +167,33 @@ export class SlimeKnight {
   }
   get hitR() { return .95 } get focus() { return V(this.pos.x, this.y + 1.7, this.pos.z) }
   /** กลับไปยืนกลางลาน เลือดเต็ม */
-  reset() { this.hp = this.maxHp; this.active = false; this.co = undefined; this.rage = 0; this.poise = 0; this.y = 0; this.spin = 0; this.slash = false; this.hidden = false; this.fade = 1; if (this.lane) { this.fx.drop(this.lane); this.lane = undefined } this.pose = structuredClone(REST[this.k]); this.pos.set(this.home.x, 0, this.home.z); this.yaw = Math.atan2(WOOD_FIRE.x - this.home.x, WOOD_FIRE.z - this.home.z); this.body.root.visible = this.shade.visible = !this.dead; this.glint.visible = false; for (const t of this.trails) t.mesh.visible = false }
+  /** ปรับความแข็งตามจำนวนอัศวินที่ล้มไปแล้ว */
+  harden(n: number) { this.maxHp = Math.round(KNIGHTS[this.k].hp * (1 + n * KNIGHT.grow)); this.force_ = 1 + n * .12; if (!this.active) this.hp = this.maxHp } private force_ = 1
+  reset() { this.rising = 0; this.hp = this.maxHp; this.active = false; this.co = undefined; this.rage = 0; this.poise = 0; this.y = 0; this.spin = 0; this.slash = false; this.hidden = false; this.fade = 1; if (this.lane) { this.fx.drop(this.lane); this.lane = undefined } this.pose = structuredClone(REST[this.k]); this.pos.set(this.home.x, 0, this.home.z); this.yaw = Math.atan2(WOOD_FIRE.x - this.home.x, WOOD_FIRE.z - this.home.z); this.body.root.visible = this.shade.visible = !this.dead; this.glint.visible = false; for (const t of this.trails) t.mesh.visible = false }
   /** ซ่อนชั่วคราวในฉากเล่าเรื่อง (update รอบถัดไปจะแสดงเอง) */
   vanish() { this.body.root.visible = this.shade.visible = false }
   warm(v: boolean) { for (const t of this.trails) t.mesh.visible = v; this.glint.visible = v }
-  targets(): AimTarget[] { return !this.dead && this.hp > 0 && !this.hidden && this.y < 1.4 ? [this.aim] : [] }
+  targets(): AimTarget[] { return !this.dead && !this.sealed && this.up && this.hp > 0 && !this.hidden && this.y < 1.4 ? [this.aim] : [] }
   smite(at: THREE.Vector3, r: number, dmg: number, key: number) { if (!this.targets().length || this.keys.has(key) || Math.hypot(at.x - this.pos.x, at.z - this.pos.z) - this.hitR > r) return 0; this.keys.add(key); this.damage(dmg); return 1 }
 
+  /** ยังอยู่ใต้ผนึก ต้องแก้ปริศนาก่อน */ sealed = false; private rising = 0; private walk = 0
+  /** ผนึกแตก: ผุดขึ้นมาจากแอ่งเมือกกลางลาน */
+  emerge() { this.sealed = false; this.reset(); this.rising = 2.4; this.fade = .02; this.yaw = this.toHero() }
+  get up() { return this.rising <= 0 }
   update(dt: number) {
     this.dt = dt; this.t += dt; const h = this.hero, hp = h.root.position, d = this.dist(); this.tickShards(dt)
     if (this.dead) return
+    if (this.sealed) { this.vanish(); return }
+    if (this.rising > 0) {
+      const a = this.rising; this.rising -= dt; const k = 1 - Math.max(0, this.rising) / 2.4; if (Math.floor(a * 5) !== Math.floor(this.rising * 5) && k < .7) { this.fx.pool(this.k, this.pos.clone().add(V((Math.random() - .5) * 2.4 * k, 0, (Math.random() - .5) * 2.4 * k)), .9 + k * 1.2, 3); this.fx.burst.emit(this.pos.clone().setY(.3), 12, C(this.k), 6); this.stage.sfx('gloop', this.pos, .8, 1 - k * .4) }
+      const s = THREE.MathUtils.smoothstep(k, .3, .72); this.fade = Math.max(.02, s); this.pose = structuredClone(REST[this.k]); this.pose.sq = 1 + Math.sin(k * 30) * .16 * (1 - k); if (a > .62 && this.rising <= .62) { this.pose.sq = 1.3; this.fx.ring(this.pos, 6, this.k, .6); this.stage.shake(.5); this.stage.sfx('roar', this.pos, .9, 1.2) }
+      if (this.rising <= 0) { this.fade = 1; this.pose = structuredClone(REST[this.k]) }
+    } else if (!this.active && this.hp > 0 && d < 40) {
+      // ยังไม่เห็นเรา: เดินวนเฝ้าลาน หยุดมองเป็นระยะ
+      this.walk += dt; if (this.walk % 9 < 6.4) { const a = Math.atan2(this.pos.x - this.home.x, this.pos.z - this.home.z), R = Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z), to = a + Math.PI / 2 + (R - 5.5) * .35; let q = to - this.yaw; q = Math.atan2(Math.sin(q), Math.cos(q)); this.yaw += q * Math.min(1, 2.5 * dt); this.go(1.7) } else this.yaw += Math.sin(this.walk * 2.4) * dt * .9
+    }
     this.body.root.visible = !this.hidden && Math.hypot(hp.x - this.home.x, hp.z - this.home.z) < 72; if (!this.body.root.visible && !this.active) { this.shade.visible = false; return }
-    if (!this.active && this.hp > 0 && !h.dead && d < 9.5) { this.active = true; this.co = this.brain(); this.wait = 0 }
+    if (!this.active && this.rising <= 0 && this.hp > 0 && !h.dead && d < 9.5) { this.active = true; this.co = this.brain(); this.wait = 0 }
     if (this.active && (Math.hypot(hp.x - this.home.x, hp.z - this.home.z) > this.home.r + 9) && this.hp > 0) { this.reset(); return } // หนีออกจากลาน: กลับไปเฝ้าที่เดิม
     if (this.co) { this.wait -= dt; while (this.co && this.wait <= 0) { const r = this.co.next(); if (r.done) { this.co = undefined; break } if (r.value <= 0) { this.wait = 0; break } this.wait = r.value } }
     this.checkHits(); this.clamp(); this.draw(dt)
@@ -229,7 +244,7 @@ export class SlimeKnight {
   private inHome(p: THREE.Vector3, pad = 1.2) { const dx = p.x - this.home.x, dz = p.z - this.home.z, d = Math.hypot(dx, dz), L = this.home.r - pad; if (d > L) { p.x = this.home.x + dx / d * L; p.z = this.home.z + dz / d * L } return p }
   private clamp() { this.inHome(this.pos) }
   private get pace() { return this.rage ? 1.22 : 1 }
-  private hurt(dmg: number, knock: number, from = this.pos) { if (this.hero.hurt(Math.round(dmg * (this.rage ? 1.15 : 1)), from, knock)) this.stage.shake(.28) }
+  private hurt(dmg: number, knock: number, from = this.pos) { if (this.hero.hurt(Math.round(dmg * this.force_ * (this.rage ? 1.15 : 1)), from, knock)) this.stage.shake(.28) }
   private cue() { this.glintT = .4; this.stage.sfx('tell', this.pos) }
   private *over(dur: number, fn: (k: number) => void): Co { let t = 0; while (t < dur) { t = Math.min(dur, t + this.dt); fn(t / dur); yield 0 } }
   /** ขยับจากท่าปัจจุบันไปท่าใหม่ */

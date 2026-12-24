@@ -392,7 +392,7 @@ export class Player {
     if (this.state === 'attack') { const h = this.sw.hits, a = h[0][0], b = h[h.length - 1][1], coil = this.sw === WHIP.coil, k = (this.atkK - (a - (coil ? .06 : .1))) / (b - a + (coil ? .1 : .18)); if (k > 0 && k < 1) L = { kind: coil ? 'spin' : this.sw.clip === 'X_WhipCrack' ? 'crack' : this.sw.clip === 'X_Whip2' ? 'back' : 'sweep', k, face: this.face, reach: this.reach } }
     else if (this.casting === 'grab' && (this.state === 'cast' || this.state === 'bash')) { const k = this.castT / (WHIP.grabWind * 2); if (k < 1.15 || (this.state === 'bash' && this.bashing)) L = { kind: 'grab', k: Math.min(k, this.state === 'bash' ? .5 : 1), face: this.face, reach: 7, to: this.lashAt && this.lashAt.p.clone().setY(this.lashAt.p.y + Math.min(1.2, this.lashAt.r)) } }
     else if (this.casting === 'tri' && this.state === 'cast') { const n = Math.min(this.castN, 2), k = 1 - (WHIP.triAt[n] - this.castT) / .24, q = this.castN ? (this.castT - WHIP.triAt[this.castN - 1]) / .16 : 9, p = this.root.position; if (q < 1 || (k > 0 && k <= 1)) L = { kind: 'crack', k: q < 1 ? .82 + q * .18 : k * .82, face: this.face, reach: THREE.MathUtils.clamp(Math.hypot(this.triTo.x - p.x, this.triTo.z - p.z), 2.4, 7) } }
-    w.update(dt, o, out, L); this.lashing = !!L && L.kind !== 'grab' && L.k > .12 && L.k < .9
+    w.update(dt, o, out, L, this.face); this.lashing = !!L && L.kind !== 'grab' && L.k > .12 && L.k < .9
     if (L && L.k > .2 && L.k < .85 && Math.random() < .7) skillFx.motes(w.tip.clone(), 1, [0xff7ac8, 0xffd36a, 0x7af0c0, 0x8ac0ff][Math.floor(Math.random() * 4)], .8, .1, .45, .2)
   }
   /** จังหวะของสกิลแส้ */

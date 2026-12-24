@@ -1,7 +1,7 @@
 // แส้ราชาสไลม์: ด้ามมงกุฎทอง เส้นแส้เป็นวุ้นสีรุ้งที่ห้อยแกว่งเองตามแรง และเหวี่ยงตามท่าตอนโจมตี
 import * as THREE from 'three'
 
-const N = 30, S = 10, REST = 2.1
+const N = 60, S = 10, REST = 2.1
 /** ท่าของเส้นแส้ ณ เวลา k (0..1) · face = ทิศที่หันหน้า */
 export interface Lash { kind: 'sweep' | 'back' | 'crack' | 'spin' | 'grab'; k: number; face: number; reach: number; /** ปลายแส้ของท่ารัด */ to?: THREE.Vector3 }
 const ss = THREE.MathUtils.smoothstep, clamp01 = (v: number) => Math.max(0, Math.min(1, v))
@@ -21,10 +21,10 @@ class Tube {
     for (let i = 0; i <= N; i++) for (let j = 0; j <= S; j++) { c.setHSL((.95 + i / N * .82) % 1, .9, .56); col.push(c.r, c.g, c.b); if (i < N && j < S) { const a = i * (S + 1) + j, b = a + S + 1; idx.push(a, a + 1, b, b, a + 1, b + 1) } }
     this.geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); this.geo.setIndex(idx)
   }
-  set(pts: THREE.Vector3[], o: THREE.Vector3) {
+  set(pts: THREE.Vector3[], o: THREE.Vector3, slim = 1) {
     const P = this.geo.attributes.position as THREE.BufferAttribute, Q = this.geo.attributes.normal as THREE.BufferAttribute, d = new THREE.Vector3(), x = new THREE.Vector3(1, 0, 0), y = new THREE.Vector3(), n = new THREE.Vector3()
     for (let i = 0; i <= N; i++) {
-      d.subVectors(pts[Math.min(N, i + 1)], pts[Math.max(0, i - 1)]); if (d.lengthSq() < 1e-8) d.set(0, -1, 0); d.normalize(); x.addScaledVector(d, -x.dot(d)); if (x.lengthSq() < 1e-4) x.set(d.y, -d.x, .01); x.normalize(); y.crossVectors(x, d); const r = thick(i / N)
+      d.subVectors(pts[Math.min(N, i + 1)], pts[Math.max(0, i - 1)]); if (d.lengthSq() < 1e-8) d.set(0, -1, 0); d.normalize(); x.addScaledVector(d, -x.dot(d)); if (x.lengthSq() < 1e-4) x.set(d.y, -d.x, .01); x.normalize(); y.crossVectors(x, d); const r = thick(i / N) * slim
       for (let j = 0; j <= S; j++) { const a = j / S * 6.2832, q = i * (S + 1) + j; n.copy(x).multiplyScalar(Math.cos(a)).addScaledVector(y, -Math.sin(a)); P.setXYZ(q, pts[i].x - o.x + n.x * r, pts[i].y - o.y + n.y * r, pts[i].z - o.z + n.z * r); Q.setXYZ(q, n.x, n.y, n.z) }
     }
     P.needsUpdate = Q.needsUpdate = true
@@ -46,7 +46,7 @@ function handle(mat: THREE.Material) {
 }
 
 export class Whip {
-  private mat = lashMat(); handle = handle(this.mat); mesh: THREE.Mesh; pts = Array.from({ length: N + 1 }, () => new THREE.Vector3()); private old = Array.from({ length: N + 1 }, () => new THREE.Vector3()); private tube = new Tube(); private w = 0; private len = REST; private fresh = true
+  private mat = lashMat(); handle = handle(this.mat); mesh: THREE.Mesh; pts = Array.from({ length: N + 1 }, () => new THREE.Vector3()); private old = Array.from({ length: N + 1 }, () => new THREE.Vector3()); private tube = new Tube(); private w = 0; private len = REST; private fresh = true; private t = 0; private held = 1
   constructor() { this.mesh = new THREE.Mesh(this.tube.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.visible = false }
   get tip() { return this.pts[N - 1] }
   /** แนวเส้นแส้ของท่านี้: ปลายวิ่งตามหลังโคนเหมือนแส้จริง */
@@ -65,11 +65,22 @@ export class Whip {
     }
     return out
   }
+  /** ตอนถือเฉย ๆ: ม้วนเป็นห่วงห้อยจากมือ ปลายห้อยสั้น ๆ · face = ทิศที่ตัวละครหัน */
+  private coil(o: THREE.Vector3, out: THREE.Vector3, face: number) {
+    const f = new THREE.Vector3(Math.sin(face), 0, Math.cos(face)), side = new THREE.Vector3(f.z, 0, -f.x), pts: THREE.Vector3[] = [], fist = o.clone().addScaledVector(out, -.3), R = Math.min(.215, Math.max(.1, (fist.y - .14) / 2)), sway = Math.sin(this.t * 1.7) * .03
+    for (let i = 0; i <= N; i++) {
+      const s = i / N, a = Math.min(1, Math.max(0, s - .08) / .82) * Math.PI * 2 * 3.1, turn = a / 6.283, tail = Math.max(0, s - .9) / .1, r = R * (1 - .13 * Math.abs(Math.sin(turn * 2.1 + .4))), hang = fist.clone().addScaledVector(f, Math.sin(a) * r * .84 + tail * .03).addScaledVector(side, .07 - turn * .066 + Math.sin(a + .6) * .012); hang.y += (Math.cos(a) - 1) * r - tail * .2; hang.addScaledVector(f, (hang.y - fist.y) * sway * 3)
+      pts.push(s < .08 ? o.clone().lerp(hang, ss(s, 0, .08)) : hang)
+    } return pts
+  }
   /** o = โคนแส้, out = ทิศที่ด้ามชี้ */
-  update(dt: number, o: THREE.Vector3, out: THREE.Vector3, L?: Lash) {
+  update(dt: number, o: THREE.Vector3, out: THREE.Vector3, L?: Lash, face = 0) {
+    this.t += dt; this.held += ((L ? 0 : 1) - this.held) * Math.min(1, (L ? 30 : 6) * dt)
     this.mesh.position.copy(o); if (this.fresh || this.pts[0].distanceTo(o) > 6) { this.fresh = false; this.pts.forEach((p, i) => { p.copy(o).setY(Math.max(.07, o.y - i / N * REST)); this.old[i].copy(p) }) }
     this.w += ((L ? 1 : 0) - this.w) * Math.min(1, (L ? 26 : 9) * dt); this.len += ((L ? L.reach : REST) - this.len) * Math.min(1, (L ? 20 : 7) * dt)
-    if (dt > 0) {
+    if (!L && dt > 0 && this.held > .25) { // เก็บเข้ามือ
+      const want = this.coil(o, out, face), k = Math.min(1, .04 + ((this.held - .25) / .75) ** 2); this.pts.forEach((p, i) => { this.old[i].copy(p); p.lerp(want[i], k) })
+    } else if (dt > 0) {
       // ห้อยตามแรงโน้มถ่วง
       const v = new THREE.Vector3(), keep = Math.pow(.05, dt); for (let i = 1; i <= N; i++) { const p = this.pts[i]; v.subVectors(p, this.old[i]).multiplyScalar(keep).clampLength(0, .5); this.old[i].copy(p); p.add(v); p.y -= 13 * dt * dt }
       if (L) { const want = this.path(o, L), k = Math.min(1, this.w + .15); this.pts.forEach((p, i) => p.lerp(want[i], k)) }
@@ -78,6 +89,6 @@ export class Whip {
         for (let i = 1; i <= N; i++) { const a = this.pts[i - 1], b = this.pts[i]; if (!L) { v.subVectors(b, a); const d = v.length() || 1e-4, f = (d - seg) / d; if (i > 1) { a.addScaledVector(v, f * .5); b.addScaledVector(v, -f * .5) } else b.addScaledVector(v, -f) } if (b.y < .07) { b.y = .07; this.old[i].x += (b.x - this.old[i].x) * .3; this.old[i].z += (b.z - this.old[i].z) * .3 } }
       }
     }
-    this.pts[0].copy(o); this.tube.set(this.pts, o)
+    this.pts[0].copy(o); this.tube.set(this.pts, o, 1 - .62 * Math.max(0, this.held - .2) / .8)
   }
 }

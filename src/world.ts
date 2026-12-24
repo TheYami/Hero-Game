@@ -29,7 +29,7 @@ export function campfire(at: THREE.Vector3, dot: THREE.Texture) {
   const coals = new THREE.Mesh(new THREE.CylinderGeometry(.5, .55, .1, 12), emberMat); coals.position.y = .05; fire.add(coals)
   const flame = new Flame({ n: 170, r: .3, h: 1.7, size: .95, light: 38, dist: 16, sparks: true }, dot); flame.group.position.y = .15; fire.add(flame.group);
   flame.light.castShadow = true; flame.light.shadow.mapSize.set(512, 512); flame.light.shadow.bias = -.004; flame.light.shadow.camera.near = .3
-  return { root: fire, tick: (d: number, t: number) => flame.tick(d, t) }
+  return { root: fire, light: flame.light, tick: (d: number, t: number) => flame.tick(d, t) }
 }
 
 export function buildWorld(models: Record<string, GLTF>) {
