@@ -180,3 +180,38 @@ mark { text-shadow: none; padding: 0 9px; border-radius: 99px; background: #9cf0
 #ui .fire { color: #ff5a2a } #ui .ice { color: #6ad4ff } #ui .shock { color: #ffe24a }
 #keys.pop { animation: pop .45s ease-out }
 #loot svg { width: 64px; height: 64px } #loot .art { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 12px; background: #0c081c }
+
+/* เมนูหลัก หยุดเกม ปุ่มควบคุม เลือกบอส */
+#ui { transition: opacity .8s } #ui.front { opacity: 0; transition: none }
+#menu { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 6vh 7vw; opacity: 0; visibility: hidden; transition: opacity .5s, visibility .5s; background: linear-gradient(90deg, #07061ae6, #07061a99 34%, transparent 62%); user-select: none }
+#menu.on { opacity: 1; visibility: visible; transition: opacity .5s }
+#menu.on:is(.pause, .keys, .pick) { transition-duration: .15s } #menu:is(.pause, .keys) { background: linear-gradient(90deg, #07061af2, #07061acc 45%, #07061a80) }
+#menu h1 { font-size: clamp(34px, 4.4vw, 62px); line-height: 1.25; color: #ffe2a0 }
+#menu:is(.main, .sure) h1 { font-size: clamp(46px, 6.6vw, 98px); text-shadow: 0 0 34px #ff9a3c88, 0 4px 0 #6a2a18, 0 8px 24px #000a }
+#menu h2 { margin: .1em 0 0 .3em; font-size: clamp(12px, 1.3vw, 18px); font-weight: 500; letter-spacing: .5em; color: #ffe9c4cc }
+#menu nav { display: grid; justify-items: start; gap: 4px; margin-top: 5vh; width: min(420px, 80vw) }
+#menu nav button, #menu .vol { position: relative; display: flex; align-items: baseline; gap: 16px; width: 100%; padding: 9px 22px; border: 0; border-radius: 12px; background: none; color: #fff8e8cc; font: 700 clamp(20px, 1.9vw, 27px) 'Mali', sans-serif; text-align: left; cursor: pointer; transition: color .15s, background .15s, transform .15s; outline: 0 }
+#menu nav button::before, #menu .vol::before { content: ''; position: absolute; left: 4px; top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: #ffb04a; box-shadow: 0 0 14px 4px #ff8a2acc; opacity: 0; transition: opacity .15s }
+#menu nav button.sel, #menu .vol:has(.sel) { color: #ffe2a0; background: linear-gradient(90deg, #ff9a3c33, transparent); transform: translateX(6px) }
+#menu nav button.sel::before, #menu .vol:has(.sel)::before { opacity: 1 }
+#menu nav small { font-size: 16px; font-weight: 500; color: #ffcf7a }
+#menu nav p { padding: 0 22px 8px; font-size: 20px }
+#menu .vol { align-items: center } #menu .vol input { flex: 1; max-width: 190px; height: 6px; appearance: none; border-radius: 3px; background: #ffffff30; outline: 0; cursor: pointer }
+#menu .vol input::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #ffcf7a; box-shadow: 0 0 10px #ff9a3c }
+#menu dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 26px; margin-top: 3vh; font-size: 19px } #menu dt { font-weight: 700; color: #ffcf7a } #menu.keys nav { margin-top: 3vh }
+/* ประกายไฟเล็ก ๆ มุมล่างซ้าย = ทางเข้าห้องทดสอบ */
+#menu .spark { position: absolute; left: calc(7vw - 4px); bottom: 26px; width: 30px; height: 30px; border: 0; background: radial-gradient(circle, #ffc878 0 2.5px, #ff7a2a88 4px, transparent 10px); opacity: .55; cursor: default; outline: 0; animation: spark 3.4s ease-in-out infinite alternate }
+#menu .spark:hover { opacity: 1 } @keyframes spark { to { transform: translateY(-5px) scale(.8) } }
+#menu.pick { align-items: center; background: #07061ad9; overflow-y: auto }
+#menu .pick { margin: auto 0; width: min(980px, 88vw) } #menu .pick h1 { margin: 10px 0 8px; font-size: 26px }
+#menu .pick > div { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px } #menu .pick > div button { grid-column: span 2 } #menu .pick > div:last-of-type button { grid-column: span 3 }
+#menu .pick > div button { position: relative; height: clamp(130px, 27vh, 250px); padding: 0; border: 2px solid #ffffff26; border-radius: 18px; overflow: hidden; background: #120c2a; cursor: pointer; outline: 0; transition: border-color .15s, box-shadow .15s }
+#menu .pick img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s }
+#menu .pick b { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 16px 10px; text-align: left; font: 700 20px 'Mali', sans-serif; color: #fff8e8; background: linear-gradient(transparent, #07061ae6) }
+#menu .pick > div button.sel { border-color: var(--a); box-shadow: 0 0 26px color-mix(in srgb, var(--a) 55%, transparent) } #menu .pick > div button.sel img { transform: scale(1.05) }
+#menu .pick nav { margin-top: 14px; width: 180px }
+/* สเตตัสไม่จำกัดในห้องทดสอบ */
+#gear .gr.free { grid-template-columns: 1fr 44px 38px 74px 38px 44px 50px; padding: 10px 0 } #gear .gr.free button { width: 100%; font-size: 15px } #gear .gr.free em { font-size: 13px }
+#gear .gr.free input { grid-row: 1 / 3; width: 100%; height: 36px; border-radius: 10px; border: 2px solid var(--c); background: #07061a99; color: #fff8e8; font: 700 18px 'Mali', sans-serif; text-align: center; appearance: textfield; outline-color: var(--c) }
+#gear .gr.free input::-webkit-inner-spin-button { appearance: none }
+#gear .wipe { margin: 8px 0 12px; padding: 7px 18px; border: 2px solid #ffffff2a; border-radius: 12px; background: none; color: #fff8e8cc; font-size: 15px; cursor: pointer }

@@ -20,6 +20,7 @@ export const look = { dx: 0, dy: 0, zoom: 0, manual: -1e9 }
 export function bindInput(canvas: HTMLCanvasElement) {
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.target instanceof HTMLInputElement) { if (!/^(Key[WASD]|Space|Tab)/.test(e.code)) return; e.target.blur() } // กำลังพิมพ์ตัวเลข
     if (KEYS[e.code] || /^(Key[WASD]|Arrow)/.test(e.code)) e.preventDefault()
     focused = document.hasFocus(); last = e.code; lastAt = performance.now()
     if (e.repeat) { repeats = true; down.add(e.code); return }

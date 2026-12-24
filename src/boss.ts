@@ -296,6 +296,14 @@ export class KingSlime {
     for (const m of [...this.minis]) if (!this.dashHits.has(m) && m.state === 'crawl' && near(m.g.position.x, m.g.position.z, .55)) { this.dashHits.add(m); got = true; m.hp -= D.dmg; if (m.hp <= 0) this.popMini(m) }
     if (got) { h.bashHit(); this.onHit() }
   }
+  private smitten = new Set<number>()
+  /** โดนพลังของดาบรุ่งอรุณ (ห้องทดสอบ) key = ชุดการโจมตี โดนตัวจริงชุดละครั้ง */
+  smite(at: THREE.Vector3, R: number, dmg: number, key: number) {
+    let n = 0
+    if (!this.smitten.has(key) && this.active && !this.dead && !this.airborne && this.hp > 0 && Math.hypot(this.pos.x - at.x, this.pos.z - at.z) - this.hitR < R) { if (this.smitten.size > 60) this.smitten.clear(); this.smitten.add(key); this.damage(dmg); n++ }
+    for (const m of [...this.minis]) if (m.state === 'crawl' && Math.hypot(m.g.position.x - at.x, m.g.position.z - at.z) < R + .5) { this.popMini(m); n++ }
+    return n
+  }
   /** R กระโดดฟาดพื้นของผู้เล่น: ดาเมจบอสในวง ร่างแยกในวงแตกหมด */
   playerSlam(at: THREE.Vector3, R = SS.slamR, dmg = this.hero.slamDmg) {
     this.shockwave(at, R + .5, .35, new THREE.Color(1, .85, .5)); this.burst.emit(at.clone().setY(.3), 36, DUST, 7, true)

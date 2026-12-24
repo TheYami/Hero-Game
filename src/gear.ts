@@ -1,6 +1,6 @@
 // ของสวมใส่: อาวุธ หมวก เกราะ ผ้าคลุม ค่าพลังของแต่ละชิ้น และกระเป๋า
-import { OUTFITS, type OutfitId } from './outfit.ts'
-import { WEAPONS, type Weapon, type WeaponId } from './weapons.ts'
+import { OUTFITS, ROYAL, type Outfit, type OutfitId } from './outfit.ts'
+import { DAWNBLADE, WEAPONS, type Weapon, type WeaponId } from './weapons.ts'
 
 export type Slot = 'weapon' | 'helm' | 'armor' | 'cape'
 export type Piece = Exclude<Slot, 'weapon'>
@@ -12,17 +12,22 @@ export const BONUS: { key: keyof Bonus; name: string; fmt: (v: number) => string
   { key: 'def', name: 'ป้องกัน', fmt: pct }, { key: 'hp', name: 'เลือด', fmt: num }, { key: 'st', name: 'สตามินา', fmt: num }, { key: 'atk', name: 'ดาเมจฟัน', fmt: pct },
   { key: 'skill', name: 'ดาเมจสกิล', fmt: pct }, { key: 'cool', name: 'ลดคูลดาวน์', fmt: pct }, { key: 'heal', name: 'ยาฟื้น', fmt: num }, { key: 'find', name: 'EXP ที่ได้', fmt: pct },
 ]
+/** ชุดและอาวุธทั้งหมด รวมของในบทเปิดเรื่องที่ใส่เองได้เฉพาะห้องทดสอบ */
+export type SetId = OutfitId | 'royal'
+export type ArmId = WeaponId | 'dawnblade'
+export const WARDROBE: Record<SetId, Outfit> = { ...OUTFITS, royal: ROYAL }, ARMORY: Record<ArmId, Weapon> = { ...WEAPONS, dawnblade: { ...DAWNBLADE, rare: true } }
 /** ค่าพลังรายชิ้นของแต่ละชุด */
-const SETS: Record<OutfitId, Record<Piece, Bonus>> = {
+const SETS: Record<SetId, Record<Piece, Bonus>> = {
   wanderer: { helm: { def: .02 }, armor: { def: .05, st: 5 }, cape: { st: 5 } },
   shadow: { helm: { def: .02, atk: .05 }, armor: { def: .05, atk: .08 }, cape: { st: 20, cool: .04 } },
   holy: { helm: { def: .04, hp: 10 }, armor: { def: .12, hp: 20 }, cape: { heal: 12, hp: 5 } },
   ember: { helm: { def: .03, skill: .06 }, armor: { def: .08, skill: .1 }, cape: { find: .2 } },
+  royal: { helm: { def: .06, hp: 20 }, armor: { def: .16, hp: 40 }, cape: { st: 20, cool: .06 } },
 }
-export interface Item { id: string; slot: Slot; name: string; accent: number; set?: OutfitId; weapon?: Weapon; bonus: Bonus }
+export interface Item { id: string; slot: Slot; name: string; accent: number; set?: SetId; weapon?: Weapon; bonus: Bonus }
 export const ITEMS: Record<string, Item> = {}
-for (const w of Object.values(WEAPONS)) ITEMS[w.id] = { id: w.id, slot: 'weapon', name: w.name, accent: w.id === 'swordShield' ? 0xffa860 : w.id === 'slimeWhip' ? 0xff7ac8 : 0xb8c8e8, weapon: w, bonus: {} }
-for (const o of Object.values(OUTFITS)) for (const s of SLOTS) if (s.key !== 'weapon') ITEMS[`${o.id}.${s.key}`] = { id: `${o.id}.${s.key}`, slot: s.key, name: s.name + o.name, accent: o.accent, set: o.id as OutfitId, bonus: SETS[o.id as OutfitId][s.key] }
+for (const w of Object.values(ARMORY)) ITEMS[w.id] = { id: w.id, slot: 'weapon', name: w.name, accent: w.id === 'swordShield' ? 0xffa860 : w.id === 'slimeWhip' ? 0xff7ac8 : w.id === 'dawnblade' ? 0xffc65a : 0xb8c8e8, weapon: w, bonus: {} }
+for (const o of Object.values(WARDROBE)) for (const s of SLOTS) if (s.key !== 'weapon') ITEMS[`${o.id}.${s.key}`] = { id: `${o.id}.${s.key}`, slot: s.key, name: s.name + o.name, accent: o.accent, set: o.id, bonus: SETS[o.id][s.key] }
 
 export const BAG = 18
 type Worn = Record<Slot, string | null>
@@ -32,14 +37,14 @@ export class Inventory {
   worn: Worn = { weapon: 'swordShield', helm: null, armor: 'wanderer.armor', cape: null }; bag: (string | null)[] = Array(BAG).fill(null)
   onChange: () => void = () => {}
   /** owned = ชุดที่มี, arms = อาวุธหายากที่ได้มาแล้ว */
-  constructor(private owned: Set<OutfitId>, private arms: Set<WeaponId>) {}
+  constructor(private owned: Set<SetId>, private arms: Set<ArmId>) {}
   /** ใส่ของตามเซฟ แล้วเอาของที่มีแต่ไม่ได้สวมลงกระเป๋า */
   load(worn?: Partial<Worn>, bag?: (string | null)[]) {
     for (const s of SLOTS) { const id = worn?.[s.key]; if (id === null ? s.bare : id !== undefined && ITEMS[id]?.slot === s.key) this.worn[s.key] = id as string | null }
     this.bag = Array.from({ length: BAG }, (_, i) => bag?.[i] ?? null); this.sync()
   }
   sync() {
-    const have = Object.values(ITEMS).filter(i => i.set ? this.owned.has(i.set) : !i.weapon!.rare || this.arms.has(i.id as WeaponId)).map(i => i.id), seen = new Set(Object.values(this.worn).filter(Boolean) as string[])
+    const have = Object.values(ITEMS).filter(i => i.set ? this.owned.has(i.set) : !i.weapon!.rare || this.arms.has(i.id as ArmId)).map(i => i.id), seen = new Set(Object.values(this.worn).filter(Boolean) as string[])
     this.bag = this.bag.map(id => { if (!id || !have.includes(id) || seen.has(id)) return null; seen.add(id); return id })
     for (const id of have) if (!seen.has(id)) this.stow(id)
   }
@@ -56,9 +61,9 @@ export class Inventory {
   }
   /** สวมจากกระเป๋า หรือถอดเก็บ ด้วยการดับเบิลคลิก */
   quick(p: Place) { const id = this.at(p); if (!id) return false; return 'cell' in p ? this.move(p, { slot: ITEMS[id].slot }) : this.move(p, { cell: Math.max(0, this.bag.indexOf(null)) }) }
-  wearAll(set: OutfitId, weapon: WeaponId) { this.worn = { weapon, helm: `${set}.helm`, armor: `${set}.armor`, cape: `${set}.cape` }; this.sync(); this.onChange() }
+  wearAll(set: SetId, weapon: ArmId) { this.worn = { weapon, helm: `${set}.helm`, armor: `${set}.armor`, cape: `${set}.cape` }; this.sync(); this.onChange() }
   /** ค่ารวมจากของที่สวมอยู่ */
   bonus(): Bonus { const b: Bonus = {}; for (const id of Object.values(this.worn)) if (id) for (const [k, v] of Object.entries(ITEMS[id].bonus)) b[k as keyof Bonus] = (b[k as keyof Bonus] ?? 0) + v; return b }
-  get weapon() { return WEAPONS[this.worn.weapon as WeaponId] }
-  look(s: Piece) { const id = this.worn[s]; return id ? OUTFITS[ITEMS[id].set!] : null }
+  get weapon() { return ARMORY[this.worn.weapon as ArmId] }
+  look(s: Piece) { const id = this.worn[s]; return id ? WARDROBE[ITEMS[id].set!] : null }
 }

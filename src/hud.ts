@@ -53,12 +53,26 @@ export class Hud {
     each('[data-t]', b => { this.tab = b.dataset.t as 'level' | 'gear' })
     each('[data-up]', b => { const k = b.dataset.up as StatKey; this.plan[k] = (this.plan[k] ?? 0) + 1 })
     each('[data-dn]', b => { const k = b.dataset.dn as StatKey; this.plan[k] = Math.max(0, (this.plan[k] ?? 0) - 1) })
+    each('[data-add]', b => { const [k, n] = b.dataset.add!.split(':'); this.put(k as StatKey, (this.build[k as StatKey] ?? 0) + +n) })
+    each('.wipe', () => this.onSet!({}))
+    for (const i of this.gearEl.querySelectorAll<HTMLInputElement>('.gr input')) { i.onfocus = () => i.select(); i.onchange = () => { this.put(i.dataset.k as StatKey, +i.value); setTimeout(() => this.gear(h)) } }
     each('.ok', () => { const p = this.plan; this.plan = {}; if (spentOf(p)) this.onSpend(p) })
     this.gearEl.classList.add('on')
   }
   /** แต้มที่เลือกไว้แต่ยังไม่ยืนยัน */
   private plan: Build = {}; private tab: 'level' | 'gear' = 'level'
+  /** ห้องทดสอบ: ตั้งสเตตัสเท่าไรก็ได้ มีผลทันที */
+  onSet?: (b: Build) => void
+  private put(k: StatKey, n: number) { this.onSet!({ ...this.build, [k]: Math.max(0, Math.min(9999, Math.round(n) || 0)) }) }
+  private freeTab(h: Player) {
+    const now = h.max, w = h.weapon
+    return `${GROWTH.map(g => `<div class="gr free" style="--c:${g.color}"><b>${g.name}</b><em>${g.show.map(([t, f]) => `${t} ${f(now)}`).join(' · ')}</em>
+        ${[-10, -1].map(n => `<button data-add="${g.key}:${n}">−${-n}</button>`).join('')}<input type="number" min="0" max="9999" data-k="${g.key}" aria-label="${g.name}" value="${this.build[g.key] ?? 0}">${[1, 10, 100].map(n => `<button data-add="${g.key}:${n}">+${n}</button>`).join('')}</div>`).join('')}
+      <button class="wipe"${spentOf(this.build) ? '' : ' disabled'}>ล้างเป็น 0</button>
+      <dl class="one"><dt>${w.name}</dt><dd>${w.combo.map(c => Math.round(c.dmg * now.atk)).join(' · ')}</dd></dl>`
+  }
   private levelTab(h: Player) {
+    if (this.onSet) return this.freeTab(h)
     const n = spentOf(this.plan), left = this.points - n, next = needOf(this.level), top = this.level >= LEVEL_MAX, sum: Build = {}, w = h.weapon
     for (const g of GROWTH) sum[g.key] = (this.build[g.key] ?? 0) + (this.plan[g.key] ?? 0)
     const gear = this.inv.bonus(), now = derive(this.build, gear), then = derive(sum, gear), to = (a: string | number, b: string | number) => a === b ? `${a}` : `${a} <u>${b}</u>`, dmg = (k: number) => w.combo.map(c => Math.round(c.dmg * k)).join(' · ')

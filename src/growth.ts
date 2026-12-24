@@ -16,7 +16,7 @@ export const derive = (b: Build, g: Bonus = {}): Power => {
   const n = (k: StatKey) => b[k] ?? 0
   return {
     hp: Math.round(100 + curve(n('vigor'), 8)) + (g.hp ?? 0), st: Math.round(100 + curve(n('stamina'), 5)) + (g.st ?? 0),
-    atk: 1 + curve(n('power'), .05) + (g.atk ?? 0), skill: 1 + curve(n('spirit'), .06) + (g.skill ?? 0), cool: 1 - n('spirit') * .01 - (g.cool ?? 0),
+    atk: 1 + curve(n('power'), .05) + (g.atk ?? 0), skill: 1 + curve(n('spirit'), .06) + (g.skill ?? 0), cool: Math.max(.05, 1 - n('spirit') * .01 - (g.cool ?? 0)),
     heal: Math.round(45 + curve(n('flame'), 4)) + (g.heal ?? 0), flasks: 3 + Math.min(4, Math.floor(n('flame') / 5)), def: g.def ?? 0, find: 1 + (g.find ?? 0),
   }
 }
