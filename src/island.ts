@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { groundTop, meadow, type Meadow } from './nature.ts'
 
 /** ตัวชน: วงกลม (x,z,r; r ติดลบ = ขอบเขตห้ามออก) และกล่อง (x0,z0,x1,z1) บนพื้นราบ */
-export interface Colliders { circles: [number, number, number][]; boxes: [number, number, number, number][] }
+export interface Colliders { circles: [number, number, number][]; boxes: [number, number, number, number][]; /** ระยะถึงขอบเขตที่เดินได้ (ติดลบ = อยู่ข้างใน) ใช้กับแมพที่ไม่เป็นวงกลม */ field?: (x: number, z: number) => number }
 export type Tick = (dt: number, t: number) => void
 
 export const hash = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s) }
@@ -38,6 +38,10 @@ export function floaters(root: THREE.Group, count: number, rMin: number, rMax: n
 
 /** ดันจุดออกจากสิ่งกีดขวาง */
 export function collide(p: THREE.Vector3, r: number, c: Colliders) {
+  if (c.field) for (let i = 0; i < 3; i++) {
+    const f = c.field(p.x, p.z) + r; if (f <= 0) break
+    const gx = c.field(p.x + .15, p.z) - c.field(p.x - .15, p.z), gz = c.field(p.x, p.z + .15) - c.field(p.x, p.z - .15), g = Math.hypot(gx, gz) || 1; p.x -= gx / g * f; p.z -= gz / g * f
+  }
   for (const [x, z, R] of c.circles) {
     const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz) || 1e-4
     if (R < 0) { const lim = -R - r; if (d > lim) { p.x = x + dx / d * lim; p.z = z + dz / d * lim } }

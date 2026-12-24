@@ -82,7 +82,7 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #bars::before, #bars::after { content: ''; position: absolute; left: 0; right: 0; height: 9vh; background: #000; transition: transform .5s ease }
 #bars::before { top: 0; transform: translateY(-100%) } #bars::after { bottom: 0; transform: translateY(100%) }
 #ui.scene #bars::before, #ui.scene #bars::after { transform: none }
-#ui.scene :is(#hud, #skills, #prompt, #boss, #reticle, #quest) { opacity: 0; transition: opacity .2s }
+#ui.scene :is(#hud, #skills, #prompt, #boss, #reticle, #quest, #keys, #foes) { opacity: 0; transition: opacity .2s }
 #talk, #narr, #skip { position: fixed; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s }
 #talk { left: 50%; bottom: 11vh; width: min(760px, 86vw); min-height: 118px; padding: 26px 30px 20px; transform: translate(-50%, 12px); border-radius: 22px; background: #120c2aee; border: 2px solid #ffcf7a; box-shadow: 0 12px 40px #000a }
 #talk.on { opacity: 1; transform: translate(-50%, 0) }
@@ -173,3 +173,10 @@ mark { text-shadow: none; padding: 0 9px; border-radius: 99px; background: #9cf0
 #levelup.on { animation: lvup 2.8s ease-out }
 #levelup b { font-size: clamp(30px, 4.4vw, 58px); line-height: 1.2; color: #ffe2a0 } #levelup span { font-size: 26px; font-weight: 700 } #levelup em { font-style: normal; font-size: 20px; font-weight: 700; color: #9cf07a }
 @keyframes lvup { 0% { opacity: 0; transform: translateX(-50%) scale(.7) } 12% { opacity: 1; transform: translateX(-50%) scale(1.06) } 20%, 75% { opacity: 1; transform: translateX(-50%) } 100% { opacity: 0; transform: translate(-50%, -18px) } }
+/* ชิ้นส่วนกุญแจราชาสไลม์ */
+#keys { position: absolute; right: 24px; top: 20px; display: flex; gap: 6px; padding: 6px 12px; border-radius: 99px; background: #120c2acc; border: 2px solid #ffcf7a88; opacity: 0; transition: opacity .3s }
+#keys.on { opacity: 1 }
+#keys i { width: 34px; height: 34px; filter: grayscale(1) brightness(.35); transition: filter .5s } #keys i.have { filter: drop-shadow(0 0 7px currentColor) }
+#ui .fire { color: #ff5a2a } #ui .ice { color: #6ad4ff } #ui .shock { color: #ffe24a }
+#keys.pop { animation: pop .45s ease-out }
+#loot svg { width: 64px; height: 64px } #loot .art { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 12px; background: #0c081c }

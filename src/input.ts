@@ -5,6 +5,14 @@ const KEYS: Record<string, Act> = { Space: 'jump', Enter: 'use', ShiftLeft: 'rol
 // จอย: A กระโดด B กลิ้ง X ฟัน Y โต้ตอบ LB ยา LT/RT/RB สกิล Q/E/R R3 ล็อก
 const PAD: Partial<Record<number, Act>> = { 0: 'jump', 1: 'roll', 2: 'attack', 3: 'use', 4: 'heal', 6: 'skillQ', 7: 'skillE', 5: 'skillR', 11: 'lock' }
 const down = new Set<string>(), pressed = new Map<Act, number>()
+// กันปุ่มค้าง: บางครั้งเบราว์เซอร์ไม่ส่ง keyup มา (โฟกัสหลุด เมนูเด้ง สลับภาษา)
+// ปุ่มที่กดล่าสุดจะส่งสัญญาณซ้ำเองตลอดที่ค้างอยู่ ถ้าเงียบไปแปลว่าปล่อยแล้ว
+let last = '', lastAt = 0, repeats = false, focused = false
+const letGo = () => { down.clear(); pressed.clear(); last = '' }
+function unstick() {
+  if (focused && !document.hasFocus()) { focused = false; letGo() }
+  if (repeats && last && down.has(last) && performance.now() - lastAt > 1300) { down.delete(last); last = '' }
+}
 let padPrev: boolean[] = [], pad = { x: 0, y: 0, cx: 0, cy: 0 }
 /** การหมุนกล้องของผู้เล่น · manual = เวลาที่หมุนเองล่าสุด (กล้องอัตโนมัติจะหลบให้ช่วงนั้น) */
 export const look = { dx: 0, dy: 0, zoom: 0, manual: -1e9 }
@@ -13,21 +21,23 @@ export function bindInput(canvas: HTMLCanvasElement) {
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (KEYS[e.code] || /^(Key[WASD]|Arrow)/.test(e.code)) e.preventDefault()
-    if (e.repeat) return
+    focused = document.hasFocus(); last = e.code; lastAt = performance.now()
+    if (e.repeat) { repeats = true; down.add(e.code); return }
     down.add(e.code); const a = KEYS[e.code]; if (a) pressed.set(a, performance.now())
   })
-  addEventListener('keyup', e => down.delete(e.code))
-  addEventListener('blur', () => { down.clear(); pressed.clear() })
+  addEventListener('keyup', e => { down.delete(e.code); if (e.code === last) last = '' })
+  addEventListener('blur', letGo); document.addEventListener('visibilitychange', () => { if (document.hidden) letGo() })
   // เมาส์: คลิกซ้ายฟันทันที · กดปุ่มขวาค้างแล้วลากหมุนกล้อง · คลิกกลางล็อกเป้า
   canvas.addEventListener('mousedown', e => {
     if (e.button === 0) pressed.set('attack', performance.now())
     else if (e.button === 1) { pressed.set('lock', performance.now()); e.preventDefault() }
   })
-  canvas.addEventListener('contextmenu', e => e.preventDefault())
+  addEventListener('contextmenu', e => e.preventDefault())
   addEventListener('mousemove', e => { if (e.buttons & 2) { look.dx += e.movementX; look.dy += e.movementY; look.manual = performance.now() } })
   canvas.addEventListener('wheel', e => { look.zoom += Math.sign(e.deltaY); e.preventDefault() }, { passive: false })
 }
 export function pollPad() {
+  unstick()
   const p = navigator.getGamepads?.().find(g => g?.connected && g.mapping === 'standard'); pad = { x: 0, y: 0, cx: 0, cy: 0 }
   if (!p) return
   const dz = (v: number) => Math.abs(v) < .18 ? 0 : v

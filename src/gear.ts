@@ -21,7 +21,7 @@ const SETS: Record<OutfitId, Record<Piece, Bonus>> = {
 }
 export interface Item { id: string; slot: Slot; name: string; accent: number; set?: OutfitId; weapon?: Weapon; bonus: Bonus }
 export const ITEMS: Record<string, Item> = {}
-for (const w of Object.values(WEAPONS)) ITEMS[w.id] = { id: w.id, slot: 'weapon', name: w.name, accent: w.id === 'swordShield' ? 0xffa860 : 0xb8c8e8, weapon: w, bonus: {} }
+for (const w of Object.values(WEAPONS)) ITEMS[w.id] = { id: w.id, slot: 'weapon', name: w.name, accent: w.id === 'swordShield' ? 0xffa860 : w.id === 'slimeWhip' ? 0xff7ac8 : 0xb8c8e8, weapon: w, bonus: {} }
 for (const o of Object.values(OUTFITS)) for (const s of SLOTS) if (s.key !== 'weapon') ITEMS[`${o.id}.${s.key}`] = { id: `${o.id}.${s.key}`, slot: s.key, name: s.name + o.name, accent: o.accent, set: o.id as OutfitId, bonus: SETS[o.id as OutfitId][s.key] }
 
 export const BAG = 18
@@ -31,14 +31,15 @@ export type Place = { slot: Slot } | { cell: number }
 export class Inventory {
   worn: Worn = { weapon: 'swordShield', helm: null, armor: 'wanderer.armor', cape: null }; bag: (string | null)[] = Array(BAG).fill(null)
   onChange: () => void = () => {}
-  constructor(private owned: Set<OutfitId>) {}
+  /** owned = ชุดที่มี, arms = อาวุธหายากที่ได้มาแล้ว */
+  constructor(private owned: Set<OutfitId>, private arms: Set<WeaponId>) {}
   /** ใส่ของตามเซฟ แล้วเอาของที่มีแต่ไม่ได้สวมลงกระเป๋า */
   load(worn?: Partial<Worn>, bag?: (string | null)[]) {
     for (const s of SLOTS) { const id = worn?.[s.key]; if (id === null ? s.bare : id !== undefined && ITEMS[id]?.slot === s.key) this.worn[s.key] = id as string | null }
     this.bag = Array.from({ length: BAG }, (_, i) => bag?.[i] ?? null); this.sync()
   }
   sync() {
-    const have = Object.values(ITEMS).filter(i => !i.set || this.owned.has(i.set)).map(i => i.id), seen = new Set(Object.values(this.worn).filter(Boolean) as string[])
+    const have = Object.values(ITEMS).filter(i => i.set ? this.owned.has(i.set) : !i.weapon!.rare || this.arms.has(i.id as WeaponId)).map(i => i.id), seen = new Set(Object.values(this.worn).filter(Boolean) as string[])
     this.bag = this.bag.map(id => { if (!id || !have.includes(id) || seen.has(id)) return null; seen.add(id); return id })
     for (const id of have) if (!seen.has(id)) this.stow(id)
   }

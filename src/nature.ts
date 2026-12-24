@@ -8,7 +8,9 @@ export const wind = { uTime: { value: 0 }, uPress: { value: null as THREE.Textur
 const BURN = (k: string) => `{ float bl = dot(diffuseColor.rgb, vec3(.35, .5, .15)); diffuseColor.rgb = mix(diffuseColor.rgb, ${k}, uBurn); }`
 
 // ---------- แผนที่รอยเหยียบ ----------
-const EXT = 24
+const EXT = 24, WRAP = EXT * 2
+/** พิกัดบนแผนที่รอยเหยียบ: แมพใหญ่กว่าภาพให้วนซ้ำ (ช่องที่ซ้ำอยู่ไกลเกินสายตา) */
+const wrapAt = (v: number) => v - Math.round(v / WRAP) * WRAP
 /** ภาพเล็กมองจากด้านบน: ตรงไหนถูกเหยียบหญ้าล้ม แล้วค่อย ๆ ตั้งขึ้นเอง */
 class PressMap {
   private rt = new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false })
@@ -23,10 +25,15 @@ class PressMap {
       fragmentShader: 'varying vec2 vP; varying float vS; void main(){ gl_FragColor = vec4(vec3(smoothstep(1.0, .62, length(vP)) * vS), 1.0); }',
     }), 96)
     this.inst.setColorAt(0, this.c); this.inst.frustumCulled = false; this.fade.renderOrder = 0; this.inst.renderOrder = 1
-    this.scene.add(this.fade, this.inst); wind.uPress.value = this.rt.texture
+    this.scene.add(this.fade, this.inst); wind.uPress.value = this.rt.texture; this.rt.texture.wrapS = this.rt.texture.wrapT = THREE.RepeatWrapping
   }
   reset() { this.clear = true }
   stamp(x: number, z: number, r: number, s = 1) {
+    x = wrapAt(x); z = wrapAt(z); this.put(x, z, r, s)
+    const ox = Math.abs(x) + r > EXT ? x - Math.sign(x) * WRAP : 0, oz = Math.abs(z) + r > EXT ? z - Math.sign(z) * WRAP : 0
+    if (ox) this.put(ox, z, r, s); if (oz) this.put(x, oz, r, s); if (ox && oz) this.put(ox, oz, r, s)
+  }
+  private put(x: number, z: number, r: number, s: number) {
     if (this.n >= 96) return
     this.m.makeScale(r, r, 1).setPosition(x, z, 0); this.inst.setMatrixAt(this.n, this.m); this.inst.setColorAt(this.n++, this.c.setRGB(s, s, s))
   }
@@ -48,32 +55,38 @@ export interface Meadow {
   seed: number; clumps: number; flowers: number
   /** สูงของหญ้า */
   tall?: number
+  /** แมพใหญ่: กว้างของภาพสีพื้น และขนาดช่องที่แบ่งหญ้าเป็นแปลง (การ์ดจอข้ามแปลงที่อยู่นอกจอ) */
+  span?: number; tile?: number
+  /** มีหญ้าตรงนี้ไหม */
+  grows?: (x: number, z: number) => boolean
+  /** แต้มสีเฉพาะที่ทับสีหญ้า */
+  tone?: (x: number, z: number, c: THREE.Color) => void
 }
 /** สีหญ้า ณ จุดหนึ่ง ใช้ทั้งกับพื้นและใบหญ้า ทั้งสองจึงกลืนกันพอดี */
 function painter(o: Meadow) {
   const a = new THREE.Color(o.dark), b = new THREE.Color(o.mid), c = new THREE.Color(o.light), out = new THREE.Color(), sd = o.seed * 13.7
   return (x: number, z: number) => {
     const n = noise(x * .16 + sd, z * .16) * .6 + noise(x * .45, z * .45 + sd) * .4, k = THREE.MathUtils.smoothstep(n, .2, .8)
-    return k < .5 ? out.copy(a).lerp(b, k * 2) : out.copy(b).lerp(c, k * 2 - 1)
+    if (k < .5) out.copy(a).lerp(b, k * 2); else out.copy(b).lerp(c, k * 2 - 1); o.tone?.(x, z, out); return out
   }
 }
 const dirtAt = (o: Meadow, x: number, z: number) => THREE.MathUtils.clamp(o.dirt(x, z) + (noise(x * 1.7 + o.seed, z * 1.7) - .5) * .7 * Math.min(1, o.dirt(x, z) * 4), 0, 1)
 
 /** ผิวเกาะ: จานขอบมนไม่เรียบ พร้อมภาพสีพื้นที่อบไว้ */
 export function groundTop(o: Meadow) {
-  const seg = 120, rings = 26, pos: number[] = [], uv: number[] = [], idx: number[] = []
+  const W = o.span ?? EXT * 2.2, seg = 120, rings = 26, pos: number[] = [], uv: number[] = [], idx: number[] = []
   for (let j = 0; j <= rings; j++) for (let i = 0; i <= seg; i++) {
     const a = i / seg * Math.PI * 2, wob = 1 + (noise(Math.cos(a) * 3 + 9, Math.sin(a) * 3 + o.seed) - .3) * .05, k = j / rings
     // วงนอกสุดม้วนลงเป็นขอบหญ้าห้อย
     const lip = Math.max(0, (j - (rings - 5)) / 5), r = o.R * wob * Math.min(1, k * rings / (rings - 5)) + Math.sin(lip * Math.PI) * .22, x = Math.cos(a) * r, z = Math.sin(a) * r
     const y = -(lip ** 2) * (.75 + noise(a * 14, 3) * .7) + (lip ? 0 : 0)
-    pos.push(x, y, z); uv.push(x / (EXT * 2.2) + .5, z / (EXT * 2.2) + .5)
+    pos.push(x, y, z); uv.push(x / W + .5, z / W + .5)
     if (j < rings && i < seg) { const p = j * (seg + 1) + i, q = p + seg + 1; idx.push(p, p + 1, q, p + 1, q + 1, q) }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals()
-  const N = 256, data = new Uint8Array(N * N * 4), paint = painter(o), soil = new THREE.Color(o.soil), c = new THREE.Color(), rgb = { r: 0, g: 0, b: 0 }
+  const N = o.span ? 1024 : 256, data = new Uint8Array(N * N * 4), paint = painter(o), soil = new THREE.Color(o.soil), c = new THREE.Color(), rgb = { r: 0, g: 0, b: 0 }
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = (i / (N - 1) - .5) * EXT * 2.2, z = (j / (N - 1) - .5) * EXT * 2.2, d = THREE.MathUtils.smoothstep(dirtAt(o, x, z), .25, .6)
+    const x = (i / (N - 1) - .5) * W, z = (j / (N - 1) - .5) * W, d = THREE.MathUtils.smoothstep(dirtAt(o, x, z), .25, .6)
     c.copy(paint(x, z)).multiplyScalar(.72); if (d > 0) c.lerp(soil, d * (.85 + noise(x * 3, z * 3) * .15)); c.getRGB(rgb, THREE.SRGBColorSpace)
     data.set([rgb.r * 255, rgb.g * 255, rgb.b * 255, 255], (j * N + i) * 4)
   }
@@ -145,18 +158,19 @@ function flowerGeo() {
   for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; pos.push(Math.cos(a) * .034, H + .02, Math.sin(a) * .034); info.push(1, 3); idx.push(n, n + 1 + k, n + 1 + (k + 1) % 6) }
   return { pos, info, idx }
 }
-function field(src: ReturnType<typeof clumpGeo>, list: { x: number; z: number; s: number; base: THREE.Color; tint: THREE.Color }[], R: number) {
+interface Blade { x: number; z: number; s: number; base: THREE.Color; tint: THREE.Color }
+function field(src: ReturnType<typeof clumpGeo>, list: Blade[], R: number, at = new THREE.Vector3()) {
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(src.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(src.pos.length), 3)); g.setAttribute('aInfo', new THREE.Float32BufferAttribute(src.info, 2)); g.setIndex(src.idx)
   const p = new Float32Array(list.length * 4), b = new Float32Array(list.length * 3), t = new Float32Array(list.length * 3)
   list.forEach((l, i) => { p.set([l.x, l.z, l.s, hash(i, 5) * 6.283], i * 4); l.base.toArray(b, i * 3); l.tint.toArray(t, i * 3) })
   g.setAttribute('iPos', new THREE.InstancedBufferAttribute(p, 4)); g.setAttribute('iBase', new THREE.InstancedBufferAttribute(b, 3)); g.setAttribute('iTint', new THREE.InstancedBufferAttribute(t, 3)); g.instanceCount = list.length
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), R + 1); fields.push({ g, n: list.length })
+  g.boundingSphere = new THREE.Sphere(at, R + 1); fields.push({ g, n: list.length })
   const m = new THREE.Mesh(g, fieldMaterial()); m.receiveShadow = true; return m
 }
 export function meadow(o: Meadow) {
-  const g = new THREE.Group(), paint = painter(o), tall = o.tall ?? 1, blades = [], flowers = []
-  for (let i = 0; blades.length < o.clumps && i < o.clumps * 3; i++) {
-    const a = hash(i, 1 + o.seed) * 6.283, r = Math.sqrt(hash(i, 2 + o.seed)) * (o.R - .1), x = Math.cos(a) * r, z = Math.sin(a) * r, d = dirtAt(o, x, z)
+  const g = new THREE.Group(), paint = painter(o), tall = o.tall ?? 1, blades: Blade[] = [], flowers: Blade[] = []
+  for (let i = 0; blades.length < o.clumps && i < o.clumps * (o.grows ? 9 : 3); i++) {
+    const a = hash(i, 1 + o.seed) * 6.283, r = Math.sqrt(hash(i, 2 + o.seed)) * (o.R - .1), x = Math.cos(a) * r, z = Math.sin(a) * r; if (o.grows && !o.grows(x, z)) continue; const d = dirtAt(o, x, z)
     if (d > .32 + hash(i, 3) * .25) continue
     const base = paint(x, z).clone(), tint = base.clone().multiplyScalar(1.3 + hash(i, 9) * .35).lerp(new THREE.Color(1, .85, .3), .03 + hash(i, 10) * .06)
     blades.push({ x, z, s: tall * (.65 + noise(x * .3 + 5, z * .3) * .65 + hash(i, 8) * .3) * (1 - d * 1.2), base, tint })
@@ -165,8 +179,15 @@ export function meadow(o: Meadow) {
   const cols = [0xffd84a, 0xff7fae, 0xffffff, 0x8fc8ff, 0xc79bff].map(c => new THREE.Color(c).multiplyScalar(.72))
   for (let i = 0; flowers.length < o.flowers && i < o.flowers * 12; i++) {
     const a = hash(i, 21 + o.seed) * 6.283, r = Math.sqrt(hash(i, 22 + o.seed)) * (o.R - .8), x = Math.cos(a) * r, z = Math.sin(a) * r, bed = noise(x * .32 + 40, z * .32 + o.seed)
-    if (bed < .56 || dirtAt(o, x, z) > .2) continue
+    if (bed < .56 || (o.grows && !o.grows(x, z)) || dirtAt(o, x, z) > .2) continue
     flowers.push({ x, z, s: .8 + hash(i, 23) * .5, base: paint(x, z).clone(), tint: cols[Math.floor((noise(x * .2, z * .2 + 77) * .8 + hash(i, 24) * .35) * cols.length) % cols.length] })
+  }
+  if (o.tile) {
+    const T = o.tile; for (const [src, list] of [[clumpGeo(), blades], [flowerGeo(), flowers]] as const) {
+      const bins = new Map<string, Blade[]>(); for (const b of list) { const k = `${Math.floor(b.x / T)},${Math.floor(b.z / T)}`; if (!bins.has(k)) bins.set(k, []); bins.get(k)!.push(b) }
+      for (const [k, l] of bins) { const [i, j] = k.split(',').map(Number); g.add(field(src, l, T * .75, new THREE.Vector3((i + .5) * T, 0, (j + .5) * T))) }
+    }
+    return g
   }
   g.add(field(clumpGeo(), blades, o.R)); if (flowers.length) g.add(field(flowerGeo(), flowers, o.R)); return g
 }
@@ -256,11 +277,17 @@ export class Grove {
     bushGeos ??= [1, 2, 3].map(buildBush); if (!this.bushMats.has(color)) this.bushMats.set(color, leafMat(color).m)
     const b = new THREE.Mesh(bushGeos[i % bushGeos.length], this.bushMats.get(color)!); b.position.set(x, 0, z); b.rotation.y = hash(i, 9) * 6.28; b.scale.setScalar(s); b.castShadow = b.receiveShadow = true; this.root.add(b)
   }
+  /** ต้นไม้หรือพุ่มจำนวนมากวาดรวบทีละแปลง (ไม่จางตอนบังกล้อง ใช้กับแถวหลังและพุ่มเตี้ย) */
+  many(kind: 'tree' | 'bush', list: { x: number; z: number; s: number; color: number }[], T = 18) {
+    const geos = kind === 'tree' ? treeGeos ??= [1, 2, 3, 4, 5].map(buildTree) : bushGeos ??= [1, 2, 3].map(buildBush), { m } = leafMat(0xffffff), bins = new Map<string, typeof list>(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = V(0, 1, 0), c = new THREE.Color()
+    list.forEach((l, i) => { const k = `${Math.floor(l.x / T)},${Math.floor(l.z / T)},${i % geos.length}`; if (!bins.has(k)) bins.set(k, []); bins.get(k)!.push(l) })
+    for (const [k, l] of bins) { const o = new THREE.InstancedMesh(geos[+k.split(',')[2]], m, l.length); l.forEach((b, i) => { o.setMatrixAt(i, M.compose(V(b.x, 0, b.z), q.setFromAxisAngle(Y, hash(b.x, b.z) * 6.28), V(b.s, b.s, b.s))); o.setColorAt(i, c.set(b.color)) }); o.castShadow = o.receiveShadow = true; o.computeBoundingSphere(); this.root.add(o) }
+  }
   /** ต้นไม้ที่อยู่ระหว่างกล้องกับเป้า (ตัวเรา บอส) จะจางลง */
   occlude(cam: THREE.Vector3, targets: THREE.Vector3[], dt: number) {
     const ax = cam.x, az = cam.z
     for (const t of this.trees) {
-      const blocks = targets.some(p => { const bx = p.x - ax, bz = p.z - az, k = THREE.MathUtils.clamp(((t.x - ax) * bx + (t.z - az) * bz) / (bx * bx + bz * bz || 1), 0, 1); return k < .97 && Math.hypot(ax + bx * k - t.x, az + bz * k - t.z) < t.r + 1 }), want = blocks ? .2 : 1, f = t.u.uFade
+      const blocks = targets.some(p => { const bx = p.x - ax, bz = p.z - az, k = THREE.MathUtils.clamp(((t.x - ax) * bx + (t.z - az) * bz) / (bx * bx + bz * bz || 1), 0, 1); return k < .97 && Math.hypot(ax + bx * k - t.x, az + bz * k - t.z) < t.r + 1 }), want = Math.hypot(ax - t.x, az - t.z) < t.r + .9 ? 0 : blocks ? .2 : 1, f = t.u.uFade
       if (f.value !== want) { f.value += (want - f.value) * Math.min(1, 8 * dt); if (Math.abs(f.value - want) < .02) f.value = want }
     }
   }

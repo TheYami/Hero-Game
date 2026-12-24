@@ -23,25 +23,25 @@ export const BOSS = {
 type Co = Generator<number, void, unknown>
 const RED = new THREE.Color(1, .14, .08)
 /** สีตอนคลุ้มคลั่ง: a เนื้อข้างใน b แสงเดือด c สีเอฟเฟกต์ */
-type Element = 'fire' | 'ice' | 'shock'
-const ELEMENTS: Record<Element, { a: THREE.Color; b: THREE.Color; c: THREE.Color }> = {
+export type Element = 'fire' | 'ice' | 'shock'
+export const ELEMENTS: Record<Element, { a: THREE.Color; b: THREE.Color; c: THREE.Color }> = {
   fire: { a: new THREE.Color(.62, .012, .015), b: new THREE.Color(1, .2, .03), c: RED },
   ice: { a: new THREE.Color(.01, .13, .55), b: new THREE.Color(.25, .85, 1), c: new THREE.Color(.2, .7, 1) },
   shock: { a: new THREE.Color(.5, .2, 0), b: new THREE.Color(1, .85, .08), c: new THREE.Color(1, .8, .1) },
 }
 /** สีเมือกบนพื้นของแต่ละธาตุ เข้มไว้ก่อน แสงในลานทำให้ซีดลง */
-const PUDDLE: Record<Element, THREE.Color> = { fire: new THREE.Color(.75, .05, .01), ice: new THREE.Color(.05, .36, .72), shock: new THREE.Color(.68, .4, .01) }
+export const PUDDLE: Record<Element, THREE.Color> = { fire: new THREE.Color(.75, .05, .01), ice: new THREE.Color(.05, .36, .72), shock: new THREE.Color(.68, .4, .01) }
 const HOT_A = { value: ELEMENTS.fire.a.clone() }, HOT_B = { value: ELEMENTS.fire.b.clone() }
 type Move = 'roll' | 'arms' | 'wave' | 'crown' | 'jump' | 'spit'
 const DUST = new THREE.Color(.55, .45, .3), GLOW = new THREE.Color(.8, 1, .9)
 /** วัสดุสไลม์แบบวุ้นใส: มองทะลุเข้าไปเห็นสีรุ้งชั้นลึก ฟองอากาศลอย และแก่นเรืองแสง
  *  ทุกอย่างข้างในคำนวณจากเส้นสายตาที่หักเหเข้าไปในทรงกลม จึงเลื่อนตามมุมกล้องเหมือนมีมิติจริง
  *  k = รัศมีของก้อน (ลูกบอลเล็กกว่าตัวบอส) */
-function slimeMat(rage = 0, k = 1) {
+export function slimeMat(rage = 0, k = 1, hot = { a: HOT_A, b: HOT_B }) {
   const u = { uTime: { value: 0 }, uRage: { value: rage }, uFlash: { value: 0 } }
   const m = new THREE.MeshPhysicalMaterial({ roughness: .12, metalness: 0, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: .75 })
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, u, { uK: { value: 1 / k }, uHotA: HOT_A, uHotB: HOT_B })
+    Object.assign(s.uniforms, u, { uK: { value: 1 / k }, uHotA: hot.a, uHotB: hot.b })
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj, vCamO, vNo; uniform float uK, uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 o1 = position * uK; transformed += normal * (sin(o1.x * 5. + uTime * 2.6) * sin(o1.y * 6. - uTime * 3.1) * sin(o1.z * 5. + uTime * 2.2)) * .022 / uK;
@@ -74,7 +74,7 @@ function slimeMat(rage = 0, k = 1) {
       totalEmissiveRadiance += jelly * (.05 + .12 * (1. - thick)) + mix(vec3(1., .9, .75) * .16, uHotB * (.8 + .4 * sin(uTime * 9.)), uRage) * core
         + (bub * .32 + bubHi * .8) * mix(vec3(1.), mix(uHotB, vec3(1.), .5), uRage) + fr * mix(mix(rb, vec3(1.), .5), uHotB, uRage) * .4 + uFlash * mix(jelly, vec3(1.), .45);`)
   }
-  m.customProgramCacheKey = () => 'slime3'
+  m.customProgramCacheKey = () => 'slime3'; m.userData.rim = true // มี shader ของตัวเอง
   return { m, u }
 }
 
@@ -297,11 +297,10 @@ export class KingSlime {
     if (got) { h.bashHit(); this.onHit() }
   }
   /** R กระโดดฟาดพื้นของผู้เล่น: ดาเมจบอสในวง ร่างแยกในวงแตกหมด */
-  playerSlam(at: THREE.Vector3) {
-    const R = SS.slamR
+  playerSlam(at: THREE.Vector3, R = SS.slamR, dmg = this.hero.slamDmg) {
     this.shockwave(at, R + .5, .35, new THREE.Color(1, .85, .5)); this.burst.emit(at.clone().setY(.3), 36, DUST, 7, true)
     let hit = false
-    if (this.active && !this.dead && !this.airborne && this.hp > 0 && Math.hypot(this.pos.x - at.x, this.pos.z - at.z) - this.hitR < R) { this.damage(this.hero.slamDmg); hit = true }
+    if (this.active && !this.dead && !this.airborne && this.hp > 0 && Math.hypot(this.pos.x - at.x, this.pos.z - at.z) - this.hitR < R) { this.damage(dmg); hit = true }
     for (const m of [...this.minis]) if (m.state === 'crawl' && Math.hypot(m.g.position.x - at.x, m.g.position.z - at.z) < R + .5) { this.popMini(m); hit = true }
     if (hit) this.onHit()
   }
@@ -716,7 +715,7 @@ const g = move === 'split' ? this.split(n) : move === 'enrage' ? this.enrage() :
 }
 
 const BALL_GEO = new THREE.SphereGeometry(.42, 20, 14)
-const PUDDLE_GEOS = [0, 1, 2].map(s => {
+export const PUDDLE_GEOS = [0, 1, 2].map(s => {
   // วงซ้อน 7 ชั้น ขอบมนนูนขึ้นเหมือนหยดของเหลว มีตุ่มฟองเล็ก ๆ
   const g = new THREE.RingGeometry(.001, 1, 48, 7), p = g.attributes.position
   for (let i = 0; i < p.count; i++) {
@@ -728,7 +727,7 @@ const PUDDLE_GEOS = [0, 1, 2].map(s => {
 })
 
 /** อนุภาคกระเด็นแบบใช้ซ้ำ */
-class Burst {
+export class Burst {
   points: THREE.Points; private vel: Float32Array; private life: Float32Array; private n: number; private next = 0
   constructor(n: number) {
     this.n = n; const geo = new THREE.BufferGeometry()

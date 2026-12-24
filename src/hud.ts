@@ -9,6 +9,8 @@ import { SKILL_SVG, type SkillKey, type Weapon } from './weapons.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
 interface BossView { hp: number; maxHp: number; rage: number }
+/** ชิ้นส่วนกุญแจ: เสี้ยวหนึ่งของมงกุฎกับอัญมณี */
+export const KEY_SVG = '<svg viewBox="0 0 32 32"><path d="M5 27 7 11l6 5 3-11 3 11 6-5 2 16z" fill="#ffc84a" stroke="#7a4a10" stroke-width="1.500" stroke-linejoin="round"/><path d="M16 14l5 6-5 6-5-6z" fill="currentColor" stroke="#fff" stroke-opacity=".7" stroke-width="1.200"/></svg>'
 
 export class Hud {
   private hp = $('#hp i'); private hpLag = $('#hp b'); private st = $('#st i'); private flask = $('#flask span')
@@ -151,8 +153,12 @@ export class Hud {
     for (let i = n; i < this.bars.length; i++) this.bars[i].style.opacity = '0'
   }
   /** การ์ดได้ชุดใหม่ */
-  loot(o: Outfit) { const el = $('#loot'); el.innerHTML = `${['helm', 'armor', 'cape'].map(s => `<img src="${this.pics[`${o.id}.${s}`] ?? ''}" alt="">`).join('')}<div><small>ได้ชุดใหม่</small><b>${o.name}</b></div>`; el.classList.add('on'); clearTimeout(this.lootT); this.lootT = window.setTimeout(() => el.classList.remove('on'), 4200) }
-  private lootT = 0
+  loot(o: Outfit) { this.got('ได้ชุดใหม่', o.name, ['helm', 'armor', 'cape'].map(s => `<img src="${this.pics[`${o.id}.${s}`] ?? ''}" alt="">`).join('')) }
+  /** การ์ดได้ของ: ป้ายเล็ก ชื่อ และรูป (HTML) */
+  got(kind: string, name: string, art: string) { const el = $('#loot'); el.innerHTML = `${art}<div><small>${kind}</small><b>${name}</b></div>`; el.classList.add('on'); clearTimeout(this.lootT); this.lootT = window.setTimeout(() => el.classList.remove('on'), 4200) }
+  private lootT = 0; private keysNow = ''
+  /** ชิ้นส่วนกุญแจราชาสไลม์ที่มีแล้ว (null = ซ่อน) */
+  keys(have: string[] | null) { const k = have ? 'on' + have.join() : ''; if (k === this.keysNow) return; const more = k.length > this.keysNow.length && this.keysNow !== ''; this.keysNow = k; const e = $('#keys'); e.classList.toggle('on', !!have); if (have) e.innerHTML = ['fire', 'ice', 'shock'].map(x => `<i class="${x}${have.includes(x) ? ' have' : ''}">${KEY_SVG}</i>`).join(''); if (more) { e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop') } }
   prompt(key: string, html: string) { if (key === this.promptKey) return; this.promptKey = key; if (key) this.promptEl.innerHTML = html; this.promptEl.classList.toggle('on', !!key) }
   banner(text: string, kind: '' | 'dead' | 'win') {
     this.bannerEl.textContent = text; this.bannerEl.className = kind ? `on ${kind}` : ''
@@ -160,7 +166,7 @@ export class Hud {
   }
   /** ม่านสีของคัตซีน (now = ขึ้นทันทีไม่ไล่) */
   curtain(on: boolean, color = '#000', now = false) { const f = this.fadeEl; f.style.transition = now ? 'none' : ''; if (on) f.style.background = color; f.classList.toggle('on', on); if (now) void f.offsetWidth }
-  bossName(n: string) { const s = $('#boss span'); if (s.textContent !== n) s.textContent = n }
+  bossName(n: string, tint = '') { if (this.bossHp.style.background !== tint) this.bossHp.style.background = tint; const s = $('#boss span'); if (s.textContent !== n) s.textContent = n }
   fade(on: boolean) { this.fadeEl.style.background = '#000'; this.fadeEl.style.transition = ''; this.fadeEl.classList.toggle('on', on); return new Promise<void>(r => setTimeout(r, 550)) }
   reticle(ndc: THREE.Vector3 | null) {
     const on = !!ndc && ndc.z < 1; this.ret.classList.toggle('on', on)

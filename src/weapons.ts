@@ -1,10 +1,10 @@
 // อาวุธและสกิล: สกิล Q E R ผูกกับอาวุธที่สวมอยู่ เปลี่ยนอาวุธ = เปลี่ยนท่าฟันและชุดสกิล
 export type SkillKey = 'q' | 'e' | 'r'
-export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword'
+export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri'
 export interface Skill { name: string; cd: number; /** d = คิดดาเมจตามสเตตัส */ text: string | ((d: (n: number) => number) => string); icon: SkillIcon }
 /** ท่าฟัน: ช่วงดาบโดน (hits เป็นสัดส่วนของคลิป วัดจากความเร็วปลายดาบจริง) จบท่าที่ end */
 export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number; /** ความเร็วเฉพาะท่า */ rate?: number; /** คลื่นดาบ: มุมเอียง หรือ 'ground' = คลื่นไถพื้น */ wave?: number | 'ground' }
-export type WeaponId = 'swordShield' | 'greatsword'
+export type WeaponId = 'swordShield' | 'greatsword' | 'slimeWhip'
 export interface Weapon {
   id: WeaponId | 'dawnblade'; name: string; text: string; icon: SkillIcon
   /** ชิ้นส่วนในโมเดลอัศวินที่โชว์ (ที่เหลือซ่อน) */
@@ -13,9 +13,11 @@ export interface Weapon {
   skills: Record<SkillKey, Skill>
   /** พลังองครักษ์: สัดส่วนดาเมจที่โดนจริง (ตีเบา ๆ ไม่ชะงัก) เลือดที่ได้คืนต่อหนึ่งตัวที่ล้ม และตัวคูณความเร็ววิ่ง */
   ward?: number; leech?: number; run?: number
+  /** ต้องได้มาก่อนถึงจะมีในกระเป๋า */
+  rare?: boolean
 }
 /** ชิ้นส่วนอาวุธทั้งหมดในโมเดล */
-export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade']
+export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade', 'SlimeWhip']
 
 /** ค่าตัวเลขของสกิลดาบโล่ */
 export const SWORD_SHIELD = {
@@ -31,6 +33,12 @@ export const GREATSWORD = {
   thrustDmg: 80, thrustSpeed: 22, thrustTime: .32, thrustWind: .15, thrustRange: 8,
 }
 
+/** ค่าตัวเลขของแส้ราชาสไลม์ */
+export const WHIP = {
+  grabRange: 10, grabDmg: 26, grabWind: .24, grabSpeed: 24,
+  coil: { clip: 'X_WhipSpin', hits: [[.2, .38], [.42, .6], [.64, .84]], end: .93, pitch: 1.2, dmg: 28, reach: 4.4, arc: Math.PI } as Swing,
+  triDmg: 48, triR: 2.3, triRange: 8, triAt: [.36, .78, 1.2], triTime: 1.62,
+}
 /** ค่าตัวเลขของดาบรุ่งอรุณ */
 export const DAWN = {
   waveDmg: 100, waveSpeed: 27, waveRange: 13,
@@ -81,6 +89,20 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       r: { name: 'แทงพุ่ง', cd: 14, icon: 'thrust', text: d => `พุ่งแทงทะลุเป็นแนวยาว ดาเมจ ${d(GREATSWORD.thrustDmg)} ทุกตัวที่ผ่าน ระหว่างพุ่งไม่โดนดาเมจ` },
     },
   },
+  slimeWhip: {
+    id: 'slimeWhip', name: 'แส้ราชาสไลม์', text: 'แส้วุ้นสีรุ้งของราชาสไลม์ ฟาดไกลที่สุด กวาดได้ทั้งแถว', icon: 'whip', rare: true,
+    show: ['SlimeWhip'], speed: 1.12, reach: 4.7, stAttack: 15, idle: 'Idle',
+    combo: [
+      { clip: 'X_Whip1', hits: [[.26, .55]], end: .76, pitch: 1.35, dmg: 26, arc: 1.75 },
+      { clip: 'X_Whip2', hits: [[.26, .55]], end: .76, pitch: 1.5, dmg: 26, arc: 1.75 },
+      { clip: 'X_WhipCrack', hits: [[.4, .56]], end: .78, pitch: 1.1, dmg: 46, reach: 5.3, arc: .6 },
+    ],
+    skills: {
+      q: { name: 'รัดกระชาก', cd: 7, icon: 'grab', text: d => `รัดเป้าที่ไกลไม่เกิน ${WHIP.grabRange} ดาเมจ ${d(WHIP.grabDmg)} ตัวเล็กโดนดึงมาหา ตัวใหญ่ดึงเราเข้าไป ระหว่างนั้นไม่โดนดาเมจ` },
+      e: { name: 'วงแส้เมือก', cd: 8, icon: 'coil', text: d => `ควงแส้รอบตัว 3 รอบ รอบละ ${d(WHIP.coil.dmg)} กว้างที่สุดในทุกอาวุธ` },
+      r: { name: 'สามธาตุสะบั้น', cd: 18, icon: 'tri', text: d => `ฟาดระเบิดไฟ น้ำแข็ง สายฟ้า ต่อกัน ครั้งละ ${d(WHIP.triDmg)} ใส่เป้าในระยะ ${WHIP.triRange}` },
+    },
+  },
 }
 
 /** ไอคอนสกิลและอาวุธแบบ SVG */
@@ -95,5 +117,9 @@ export const SKILL_SVG: Record<SkillIcon, string> = {
   heavy: '<svg viewBox="0 0 32 32"><path d="M22 3 10 21" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M6 17l8 8M9 25l-4 4" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M24 14l3 1M22 19l3 3M26 9l3-1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   thrust: '<svg viewBox="0 0 32 32"><path d="M4 16h20" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M24 12l6 4-6 4z" fill="currentColor"/><path d="M9 11v10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M2 9h4M2 23h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".7"/></svg>',
   swordShield: '<svg viewBox="0 0 32 32"><path d="M8 3v16M4 8h8M8 19v4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M21 9 29 12v6c0 5-3 8-8 10-5-2-8-5-8-10v-6z" fill="currentColor"/></svg>',
+  whip: '<svg viewBox="0 0 32 32"><path d="M5 28l7-8" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/><path d="M12 20C20 12 6 6 14 4c9-2 15 5 12 11-3 5-10 3-8-1 1-2 4-2 5 0" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>',
+  grab: '<svg viewBox="0 0 32 32"><path d="M3 24c6-10 9 2 15-6" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="23" cy="12" r="4.500" fill="currentColor"/><ellipse cx="23" cy="12" rx="8" ry="3.600" stroke="currentColor" stroke-width="2.2" fill="none" transform="rotate(-24 23 12)"/><path d="M12 28H4v-8" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/></svg>',
+  coil: '<svg viewBox="0 0 32 32"><path d="M16 16c0-3 5-3 5 1s-7 6-10 2 0-12 7-12 11 7 8 13-12 8-18 4" stroke="currentColor" stroke-width="2.700" fill="none" stroke-linecap="round"/><circle cx="8" cy="24" r="2.400" fill="currentColor"/></svg>',
+  tri: '<svg viewBox="0 0 32 32"><path d="M8 27c-5-3-3-8 0-11 0 3 5 4 4 8-.5 2-2 3-4 3z" fill="currentColor"/><path d="M16 2v11M11.500 4.500l9 6M20.500 4.500l-9 6" stroke="currentColor" stroke-width="2.300" stroke-linecap="round"/><path d="M26 15l-5 7h4l-2 7 6-9h-4z" fill="currentColor"/></svg>',
   greatsword: '<svg viewBox="0 0 32 32"><path d="M26 2 11 21" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/><path d="M6 17l9 9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M9 24l-5 5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>',
 }

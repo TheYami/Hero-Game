@@ -19,6 +19,19 @@ export function relic(at: THREE.Vector3, color: number, dot: THREE.Texture) {
   return { root, light, at, tick: (t: number) => { light.position.y = 1.25 + Math.sin(t * 1.8) * .09; gem.rotation.y = t * 1.4; halo.scale.setScalar(1.4 + Math.sin(t * 3) * .15) } }
 }
 
+/** กองไฟจุดพัก: วงหิน ฟืน เปลว */
+export function campfire(at: THREE.Vector3, dot: THREE.Texture) {
+  const fire = new THREE.Group(); fire.position.copy(at)
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8a8f9c, roughness: .9, flatShading: true })
+  for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283, s = new THREE.Mesh(new THREE.DodecahedronGeometry(.28 + hash(i, 31) * .1, 0), stoneMat); s.position.set(Math.cos(a) * .85, .12, Math.sin(a) * .85); s.rotation.set(hash(i, 2) * 3, hash(i, 3) * 3, 0); s.scale.y = .7; s.castShadow = true; fire.add(s) }
+  const logMat = new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: .9 }), emberMat = new THREE.MeshStandardMaterial({ color: 0x2a1008, emissive: 0xff5a1a, emissiveIntensity: 1.4 })
+  for (let i = 0; i < 4; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(.09, .11, 1.25, 7), i % 2 ? logMat : logMat); l.rotation.set(1.05, i * 1.57 + .4, 0); l.position.set(Math.cos(i * 1.57 + .4) * .18, .32, -Math.sin(i * 1.57 + .4) * .18); l.castShadow = true; fire.add(l) }
+  const coals = new THREE.Mesh(new THREE.CylinderGeometry(.5, .55, .1, 12), emberMat); coals.position.y = .05; fire.add(coals)
+  const flame = new Flame({ n: 170, r: .3, h: 1.7, size: .95, light: 38, dist: 16, sparks: true }, dot); flame.group.position.y = .15; fire.add(flame.group);
+  flame.light.castShadow = true; flame.light.shadow.mapSize.set(512, 512); flame.light.shadow.bias = -.004; flame.light.shadow.camera.near = .3
+  return { root: fire, tick: (d: number, t: number) => flame.tick(d, t) }
+}
+
 export function buildWorld(models: Record<string, GLTF>) {
   const root = new THREE.Group(), col: Colliders = { circles: [], boxes: [] }, ticks: Tick[] = [], dot = softDot()
   const place = (k: string, x: number, y: number, z: number, ry = 0, s = 1) => { const m = models[k].scene.clone(true); m.position.set(x, y, z); m.rotation.y = ry; m.scale.setScalar(s); m.traverse(c => { if ((c as THREE.Mesh).isMesh) { c.castShadow = c.receiveShadow = true } }); root.add(m); return m }
@@ -49,14 +62,7 @@ export function buildWorld(models: Record<string, GLTF>) {
   const doorLight = new THREE.PointLight(0xbfd8ff, 6, 6, 1.5); doorLight.position.set(0, 1.6, wz + 1.2); root.add(doorLight)
 
   // ---------- กองไฟ: วงหิน ฟืน เปลว ----------
-  const fire = new THREE.Group(); fire.position.copy(FIRE); root.add(fire)
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8a8f9c, roughness: .9, flatShading: true })
-  for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283, s = new THREE.Mesh(new THREE.DodecahedronGeometry(.28 + hash(i, 31) * .1, 0), stoneMat); s.position.set(Math.cos(a) * .85, .12, Math.sin(a) * .85); s.rotation.set(hash(i, 2) * 3, hash(i, 3) * 3, 0); s.scale.y = .7; s.castShadow = true; fire.add(s) }
-  const logMat = new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: .9 }), emberMat = new THREE.MeshStandardMaterial({ color: 0x2a1008, emissive: 0xff5a1a, emissiveIntensity: 1.4 })
-  for (let i = 0; i < 4; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(.09, .11, 1.25, 7), i % 2 ? logMat : logMat); l.rotation.set(1.05, i * 1.57 + .4, 0); l.position.set(Math.cos(i * 1.57 + .4) * .18, .32, -Math.sin(i * 1.57 + .4) * .18); l.castShadow = true; fire.add(l) }
-  const coals = new THREE.Mesh(new THREE.CylinderGeometry(.5, .55, .1, 12), emberMat); coals.position.y = .05; fire.add(coals)
-  const flame = new Flame({ n: 170, r: .3, h: 1.7, size: .95, light: 38, dist: 16, sparks: true }, dot); flame.group.position.y = .15; fire.add(flame.group); ticks.push((d, t) => flame.tick(d, t))
-  flame.light.castShadow = true; flame.light.shadow.mapSize.set(512, 512); flame.light.shadow.bias = -.004; flame.light.shadow.camera.near = .3
+  const hearth = campfire(FIRE, dot); root.add(hearth.root); ticks.push(hearth.tick)
   col.circles.push([FIRE.x, FIRE.z, 1.15])
 
   // ---------- ของประดับรอบลาน ----------
