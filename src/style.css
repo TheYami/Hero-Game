@@ -223,3 +223,90 @@ mark { text-shadow: none; padding: 0 9px; border-radius: 99px; background: #9cf0
 #carry em { width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 38% 34%, #fffbe0, #ffd93a 45%, #c07a08); border: 2px solid #2a1840; box-shadow: 0 0 12px #ffd93a }
 #ui.scene :is(#map, #atlas, #carry) { opacity: 0 }
 #boss { width: min(720px, calc(100vw - 2 * clamp(132px, 17vw, 196px) - 100px)) }
+
+/* ---------- เล่นด้วยนิ้ว ---------- */
+/* --u = ขนาด 1 หน่วยของปุ่ม อิงด้านสั้นของจอ · --l --r --b = ขอบจอที่พ้นรอยบากแล้ว */
+html { --u: clamp(.8px, .256vmin, 1.35px); --l: max(14px, env(safe-area-inset-left)); --r: max(14px, env(safe-area-inset-right)); --b: max(8px, env(safe-area-inset-bottom)) }
+#pads { display: none }
+html.touch, .touch body { touch-action: none; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent }
+.touch #pads { display: block; position: absolute; inset: 0; transition: opacity .2s }
+.pad, .touch .sk { position: absolute; border-radius: 50%; pointer-events: auto; touch-action: none; transform: translate(50%, 50%); transition: transform .08s, opacity .2s, border-color .2s }
+.pad { display: grid; place-items: center; color: #ffe2a0; background: #120c2a99; border: 2px solid #ffcf7a77; box-shadow: 0 4px 12px #0006 }
+.pad svg { width: 54%; height: 54%; pointer-events: none }
+.pad.down, .touch .sk.down { transform: translate(50%, 50%) scale(.9); border-color: #fff }
+/* ปุ่มโจมตีวงใหญ่ */
+.pad.attack { right: calc(var(--r) + 60 * var(--u)); bottom: calc(var(--b) + 62 * var(--u)); width: calc(104 * var(--u)); height: calc(104 * var(--u)); color: #2a1408; background: radial-gradient(circle at 38% 30%, #ffe9b8, #ffc25a 55%, #e88a2a); border: 3px solid #fff2d0; box-shadow: 0 0 0 5px #120c2a88, 0 0 26px #ff9a3c88 }
+/* วงล้อม: กลิ้ง Q E R */
+.pad.roll { right: calc(var(--r) + 170 * var(--u)); bottom: calc(var(--b) + 38 * var(--u)); width: calc(62 * var(--u)); height: calc(62 * var(--u)) }
+.touch #skills { right: 0; bottom: 0; width: 0; height: 0; display: block }
+.touch .sk { width: calc(62 * var(--u)); height: calc(62 * var(--u)) }
+.touch .sk kbd { display: none }
+.touch .sk svg { width: 58%; height: 58% }
+.touch .sk[data-k=q] { right: calc(var(--r) + 164 * var(--u)); bottom: calc(var(--b) + 108 * var(--u)) }
+.touch .sk[data-k=e] { right: calc(var(--r) + 114 * var(--u)); bottom: calc(var(--b) + 160 * var(--u)) }
+.touch .sk[data-k=r] { right: calc(var(--r) + 42 * var(--u)); bottom: calc(var(--b) + 170 * var(--u)) }
+/* วงนอก: กระโดด ยา ล็อกเป้า */
+.pad.jump { right: calc(var(--r) + 238 * var(--u)); bottom: calc(var(--b) + 32 * var(--u)); width: calc(54 * var(--u)); height: calc(54 * var(--u)) }
+.pad.heal { right: calc(var(--r) + 232 * var(--u)); bottom: calc(var(--b) + 100 * var(--u)); width: calc(58 * var(--u)); height: calc(58 * var(--u)); border-color: #ff9a3c; color: #ffe6b8 }
+.pad.heal b { position: absolute; right: -4px; top: -6px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 99px; background: #ff8a2a; color: #2a1408; font-size: 15px; line-height: 22px; text-align: center }
+.pad.lock { right: calc(var(--r) + 186 * var(--u)); bottom: calc(var(--b) + 176 * var(--u)); width: calc(48 * var(--u)); height: calc(48 * var(--u)) }
+.pad.heal.off { opacity: .55 } .pad.lock.off { opacity: 0; pointer-events: none }
+.pad.lock.lit { color: #2a1408; background: #ffcf7a; border-color: #fff }
+.pad.pause { right: calc(var(--r) + 20px); top: 32px; bottom: auto; width: 40px; height: 40px; transform: translate(50%, -50%) }
+/* จอย: จางอยู่มุมซ้าย แตะตรงไหนก็ย้ายไปตรงนั้น */
+#stick { position: absolute; left: calc(var(--l) + 84 * var(--u)); top: calc(100% - var(--b) - 84 * var(--u)); width: calc(132 * var(--u)); height: calc(132 * var(--u)); margin: calc(-66 * var(--u)) 0 0 calc(-66 * var(--u)); border-radius: 50%; background: radial-gradient(circle, #120c2a22 40%, #120c2a77); border: 2px solid #ffcf7a66; opacity: .5; transition: opacity .2s; pointer-events: none }
+#stick.on { opacity: 1 }
+#stick i { position: absolute; left: 50%; top: 50%; width: calc(58 * var(--u)); height: calc(58 * var(--u)); margin: calc(-29 * var(--u)) 0 0 calc(-29 * var(--u)); border-radius: 50%; background: radial-gradient(circle at 38% 30%, #ffe9b8, #ffc25a 60%, #c8782a); box-shadow: 0 4px 12px #0008 }
+/* ปุ่มหายตอนคัตซีน เมนู และหน้าต่างกองไฟ */
+.touch #ui:is(.scene, .front) #pads, .touch #ui:has(#gear.on) #pads { opacity: 0 }
+.touch #ui:is(.scene, .front) :is(.pad, .sk, #map, #atlas, #prompt), .touch #ui:has(#gear.on) :is(.pad, .sk, #map) { pointer-events: none !important }
+
+/* ที่อยู่ใหม่ของแถบต่าง ๆ */
+.touch #hud { left: var(--l); top: 12px; width: 32vw; gap: 4px }
+.touch #flask { display: none }
+.touch #ember i { width: 110px }
+.touch #map { left: auto; bottom: auto; right: calc(var(--r) + 54px); top: 14px; width: calc(100 * var(--u)); pointer-events: auto }
+.touch #carry { left: auto; bottom: auto; right: calc(var(--r) + 54px + 50 * var(--u)); top: calc(24px + 100 * var(--u)); transform: translateX(50%) } .touch #carry.torch { width: 96px }
+.touch :is(#quest, #keys) { right: calc(var(--r) + 54px); top: 12px }
+.touch #ui:has(#map.on) :is(#quest, #keys) { right: calc(var(--r) + 72px + 100 * var(--u)) }
+.touch #quest b { font-size: 15px; padding: 4px 14px } .touch #quest span { font-size: 14px } .touch #quest kbd { display: none }
+#quest em { display: none } .touch #quest em { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #120c2acc; border: 2px solid #ffcf7a88; color: #ffe2a0 } #quest em svg { width: 17px; height: 17px }
+.touch #keys { padding: 4px 10px } .touch #keys i { width: 28px; height: 28px }
+.touch #atlas { width: min(92vh, 82vw) } .touch #atlas.on { pointer-events: auto }
+.touch #boss { left: calc((var(--l) + 160 * var(--u) + 100vw - var(--r) - 272 * var(--u)) / 2); bottom: 14px; width: calc(100vw - var(--l) - var(--r) - 440 * var(--u)) }
+.touch #prompt { left: calc((var(--l) + 160 * var(--u) + 100vw - var(--r) - 272 * var(--u)) / 2); bottom: 60px; padding: .55em 1.3em; font-size: 17px; font-weight: 700; color: #2a1408; background: #ffcf7a; border-color: #fff2d0; white-space: nowrap }
+.touch #prompt.on { pointer-events: auto } .touch #prompt kbd { display: none }
+.touch #skip { right: calc(var(--r) + 8px); top: 10px; padding: 7px 20px; border-radius: 99px; color: #fff8e8; border: 2px solid #ffcf7a88; background: linear-gradient(90deg, #ff9a3c calc(var(--p, 0) * 100%), #120c2acc 0) } .touch #skip.on { pointer-events: auto; touch-action: none } .touch #skip kbd { display: none }
+.touch #talk { bottom: 6vh; min-height: 96px; padding: 22px 26px 14px }
+
+/* หน้าต่างกองไฟกับการ์ดของ */
+.touch #gear { right: var(--r); width: min(500px, 54vw); max-height: 96vh; padding: 12px 16px; touch-action: pan-y; overscroll-behavior: contain }
+.touch #gear .tabs { position: sticky; top: -12px; z-index: 2; margin: -12px -16px 10px; padding: 12px 16px 8px; background: #120c2a } .touch #gear .tabs [data-x] { flex: 0 0 46px }
+.touch #gear .it { touch-action: none }
+.touch #gear .gr button { width: 40px; height: 40px } .touch #gear .gr { grid-template-columns: 1fr 40px 34px 40px; padding: 5px 0 } .touch #gear .gr.free { grid-template-columns: 1fr 40px 36px 62px 36px 40px 46px }
+.touch #tip { width: min(270px, 38vw); max-height: calc(100vh - 24px); overflow-y: auto; touch-action: pan-y } .touch #tip.on { pointer-events: auto }
+.touch :is(#gear, #tip, #menu) { scrollbar-width: none }
+/* ช่องสวมกับกระเป๋าอยู่ในจอเดียวกัน ลากถึงกันได้ ค่าพลังอยู่ถัดลงไป */
+.touch #gear .kit { display: flex; flex-direction: column; gap: 10px } .touch #gear .kit h3 { display: none } .touch #gear .kit .sum { order: 1; margin: 0 }
+.touch #gear .doll { width: 74%; margin: 0 auto } .touch #gear .slot small { margin-bottom: 1px; font-size: 13px }
+#tip button { position: sticky; bottom: 0; width: 100%; margin-top: 10px; padding: 9px; border: 0; border-radius: 12px; background: #ffcf7a; color: #2a1408; font: 700 17px 'Mali', sans-serif }
+#tip .skl kbd svg { width: 20px; height: 20px }
+
+/* เมนู */
+.touch #menu { padding-left: max(7vw, env(safe-area-inset-left)); touch-action: pan-y }
+.touch #menu.keys dt svg { display: block; width: 26px; height: 26px }
+@media (max-height: 520px) {
+  #menu { padding-top: 14px; padding-bottom: 14px }
+  #menu:is(.main, .sure) h1 { font-size: 46px; line-height: 1.15 } #menu h1 { font-size: 30px }
+  #menu nav { margin-top: 12px; gap: 0 } #menu nav button, #menu .vol { padding: 7px 22px; font-size: 20px }
+  #menu.keys dl { grid-template-columns: auto 1fr auto 1fr; gap: 9px 18px; margin-top: 10px; font-size: 17px; align-items: center } #menu.keys nav { margin-top: 10px }
+  #menu .pick h1 { margin: 4px 0; font-size: 20px } #menu .pick > div button { height: 27vh } #menu .pick b { font-size: 16px; padding: 18px 12px 6px } #menu .pick nav { margin-top: 6px }
+  #loot { top: 12% } #loot b { font-size: 20px } #loot img, #loot .art { width: 56px; height: 56px }
+  #levelup { top: 24% }
+}
+
+/* ถือจอแนวตั้ง: รูปมือถือหมุน */
+#turn { position: fixed; inset: 0; z-index: 50; display: none; place-content: center; justify-items: center; gap: 18px; background: #07061af5; color: #ffe2a0; font-size: 20px }
+#turn svg { width: 110px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round } #turn rect { transform-origin: 32px 28px; animation: turn 2.2s ease-in-out infinite }
+@keyframes turn { 0%, 25% { transform: none } 60%, 100% { transform: rotate(-90deg) } }
+@media (orientation: portrait) { .touch #turn { display: grid } }

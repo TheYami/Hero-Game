@@ -17,11 +17,21 @@ let padPrev: boolean[] = [], pad = { x: 0, y: 0, cx: 0, cy: 0 }
 /** การหมุนกล้องของผู้เล่น · manual = เวลาที่หมุนเองล่าสุด (กล้องอัตโนมัติจะหลบให้ช่วงนั้น) */
 export const look = { dx: 0, dy: 0, zoom: 0, manual: -1e9 }
 
+/** เล่นด้วยนิ้ว (touch.ts เป็นคนเขียนค่า): ทิศของจอย และปุ่มที่กดค้าง */
+export const finger = { on: false, x: 0, y: 0, held: new Set<Act>() }
+/** มือถือหรือแท็บเล็ต */
+export const phone = matchMedia('(pointer: coarse)').matches
+/** สลับหน้าจอแบบนิ้ว ตามอุปกรณ์ที่ใช้ล่าสุด */
+export function fingers(on: boolean) { if (on === finger.on) return; finger.on = on; finger.x = finger.y = 0; finger.held.clear(); document.documentElement.classList.toggle('touch', on) }
+if (phone) fingers(true)
+export const press = (a: Act) => { pressed.set(a, performance.now()) }
+
 export function bindInput(canvas: HTMLCanvasElement) {
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (e.target instanceof HTMLInputElement) { if (!/^(Key[WASD]|Space|Tab)/.test(e.code)) return; e.target.blur() } // กำลังพิมพ์ตัวเลข
     if (KEYS[e.code] || /^(Key[WASD]|Arrow)/.test(e.code)) e.preventDefault()
+    if (KEYS[e.code] || /^Key[WASD]/.test(e.code)) fingers(false)
     focused = document.hasFocus(); last = e.code; lastAt = performance.now()
     if (e.repeat) { repeats = true; down.add(e.code); return }
     down.add(e.code); const a = KEYS[e.code]; if (a) pressed.set(a, performance.now())
@@ -30,6 +40,7 @@ export function bindInput(canvas: HTMLCanvasElement) {
   addEventListener('blur', letGo); document.addEventListener('visibilitychange', () => { if (document.hidden) letGo() })
   // เมาส์: คลิกซ้ายฟันทันที · กดปุ่มขวาค้างแล้วลากหมุนกล้อง · คลิกกลางล็อกเป้า
   canvas.addEventListener('mousedown', e => {
+    if (finger.on) return
     if (e.button === 0) pressed.set('attack', performance.now())
     else if (e.button === 1) { pressed.set('lock', performance.now()); e.preventDefault() }
   })
@@ -43,7 +54,7 @@ export function pollPad() {
   if (!p) return
   const dz = (v: number) => Math.abs(v) < .18 ? 0 : v
   pad = { x: dz(p.axes[0]), y: dz(p.axes[1]), cx: dz(p.axes[2]), cy: dz(p.axes[3]) }
-  const b = p.buttons.map(x => x.pressed); b.forEach((v, i) => { const a = PAD[i]; if (a && v && !padPrev[i]) pressed.set(a, performance.now()) }); padPrev = b
+  const b = p.buttons.map(x => x.pressed); if (finger.on && (b.some(Boolean) || pad.x || pad.y || pad.cx || pad.cy)) fingers(false); b.forEach((v, i) => { const a = PAD[i]; if (a && v && !padPrev[i]) pressed.set(a, performance.now()) }); padPrev = b
 }
 /** ปิดระหว่างคัตซีน: ตัวเกมจะไม่เห็นปุ่มใด ๆ (บทพูดใช้ tapped แทน) */
 export const gate = { open: true }
@@ -53,13 +64,13 @@ export const flush = () => pressed.clear()
 /** กดภายในช่วงเวลาที่ผ่านมาไหม (ใช้แล้วหาย) */
 export function take(a: Act, ms = 180) { if (!gate.open) return false; const t = pressed.get(a); if (t === undefined) return false; pressed.delete(a); return performance.now() - t <= ms }
 /** ปุ่มของการกระทำนี้ยังกดค้างอยู่ไหม */
-export function held(a: Act) { if (!gate.open) return false; for (const c of down) if (KEYS[c] === a) return true; return padPrev.some((v, i) => v && PAD[i] === a) }
+export function held(a: Act) { if (!gate.open) return false; if (finger.held.has(a)) return true; for (const c of down) if (KEYS[c] === a) return true; return padPrev.some((v, i) => v && PAD[i] === a) }
 /** กดไปแล้วภายในช่วงเวลา (ไม่ลบออก) */
 export function peek(a: Act, ms = 180) { if (!gate.open) return false; const t = pressed.get(a); return t !== undefined && performance.now() - t <= ms }
 export function moveVec() {
   if (!gate.open) return { x: 0, y: 0, len: 0 }
   const k = (...c: string[]) => c.some(x => down.has(x)) ? 1 : 0
-  let x = k('KeyD') - k('KeyA') + pad.x, y = k('KeyS') - k('KeyW') + pad.y
+  let x = k('KeyD') - k('KeyA') + pad.x + finger.x, y = k('KeyS') - k('KeyW') + pad.y + finger.y
   const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l }
   return { x, y, len: Math.min(1, l) }
 }

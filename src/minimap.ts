@@ -16,7 +16,8 @@ export function chartOf(col: Colliders, R: number): Chart {
 
 export class MiniMap {
   private small = document.getElementById('map') as HTMLCanvasElement; private big = document.getElementById('atlas') as HTMLCanvasElement; private carry = document.getElementById('carry')!; private open = false; private was = ''
-  constructor() { addEventListener('keydown', e => { if (e.code !== 'KeyM' || e.repeat || e.target instanceof HTMLInputElement) return; this.open = !this.open && gate.open }) }
+  toggle() { this.open = !this.open && gate.open }
+  constructor() { addEventListener('keydown', e => { if (e.code !== 'KeyM' || e.repeat || e.target instanceof HTMLInputElement) return; this.toggle() }) }
   /** ของที่ถืออยู่: ไฟ (สัดส่วนที่เหลือ) กับหัวเสา */
   hold(torch: number, orbs: number) { const k = torch > 0 ? 'torch' : orbs ? 'orb' + orbs : ''; if (k !== this.was) { this.was = k; this.carry.className = k ? 'on ' + (torch > 0 ? 'torch' : 'orbs') : ''; this.carry.innerHTML = torch > 0 ? '<i></i>' : '<em></em>'.repeat(orbs) } if (torch > 0) this.carry.style.setProperty('--p', String(torch)) }
   private icon(c: CanvasRenderingContext2D, s: Spot, x: number, y: number, k: number, t: number) {

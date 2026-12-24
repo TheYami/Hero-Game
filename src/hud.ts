@@ -5,6 +5,7 @@ import { derive, GROWTH, LEVEL_MAX, needOf, spentOf, STAT_MAX, type Build, type 
 import type { FoeBar } from './horde.ts'
 import { BONUS, ITEMS, SLOTS, type Inventory, type Place, type Slot } from './gear.ts'
 import type { Outfit } from './outfit.ts'
+import { finger, press } from './input.ts'
 import { SKILL_SVG, type SkillKey, type Weapon } from './weapons.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
@@ -48,9 +49,10 @@ export class Hud {
     this.skills.style.opacity = h ? '0' : ''
     if (!h) { this.gearEl.classList.remove('on'); this.plan = {}; this.endDrag(); this.showTip(null); return }
     this.hero = h
-    this.gearEl.innerHTML = `<div class="tabs"><button data-t="level" class="${this.tab === 'level' ? 'on' : ''}">สเตตัส${this.points ? `<mark>${this.points}</mark>` : ''}</button><button data-t="gear" class="${this.tab === 'gear' ? 'on' : ''}">อุปกรณ์</button></div>` + (this.tab === 'level' ? this.levelTab(h) : this.gearTab(h))
+    this.gearEl.innerHTML = `<div class="tabs"><button data-t="level" class="${this.tab === 'level' ? 'on' : ''}">สเตตัส${this.points ? `<mark>${this.points}</mark>` : ''}</button><button data-t="gear" class="${this.tab === 'gear' ? 'on' : ''}">อุปกรณ์</button>${finger.on ? '<button data-x aria-label="ลุกขึ้น">✕</button>' : ''}</div>` + (this.tab === 'level' ? this.levelTab(h) : this.gearTab(h))
     const each = (sel: string, f: (b: HTMLButtonElement) => void) => { for (const b of this.gearEl.querySelectorAll<HTMLButtonElement>(sel)) b.onclick = () => { f(b); this.gear(h) } }
     each('[data-t]', b => { this.tab = b.dataset.t as 'level' | 'gear' })
+    for (const b of this.gearEl.querySelectorAll<HTMLButtonElement>('[data-x]')) b.onclick = () => press('jump')
     each('[data-up]', b => { const k = b.dataset.up as StatKey; this.plan[k] = (this.plan[k] ?? 0) + 1 })
     each('[data-dn]', b => { const k = b.dataset.dn as StatKey; this.plan[k] = Math.max(0, (this.plan[k] ?? 0) - 1) })
     each('[data-add]', b => { const [k, n] = b.dataset.add!.split(':'); this.put(k as StatKey, (this.build[k as StatKey] ?? 0) + +n) })
@@ -92,9 +94,9 @@ export class Hud {
   private gearTab(h: Player) {
     const p = h.max, w = h.weapon, pc = (v: number) => `${Math.round(v * 100)}%`
     const stats: [string, string | number][] = [['เลือด', p.hp], ['สตามินา', p.st], ['ป้องกัน', pc(p.def)], ['ยาฟื้น', p.heal], ['ดาเมจฟัน', pc(p.atk)], ['ดาเมจสกิล', pc(p.skill)], ['คูลดาวน์', pc(p.cool)], ['EXP ที่ได้', pc(p.find)]]
-    return `<div class="doll">${SLOTS.map(s => { const id = this.inv.worn[s.key]; return `<div class="slot" data-slot="${s.key}"><small>${s.name}</small><div class="cell">${id ? this.icon(id) : ''}</div></div>` }).join('')}</div>
+    return `<div class="kit"><div class="doll">${SLOTS.map(s => { const id = this.inv.worn[s.key]; return `<div class="slot" data-slot="${s.key}"><small>${s.name}</small><div class="cell">${id ? this.icon(id) : ''}</div></div>` }).join('')}</div>
       <dl class="sum">${stats.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}<dt>ฟัน</dt><dd class="wide">${w.combo.map(c => Math.round(c.dmg * p.atk)).join(' · ')}</dd></dl>
-      <h3>กระเป๋า</h3><div class="bag">${this.inv.bag.map((id, i) => `<div class="cell" data-cell="${i}">${id ? this.icon(id) : ''}</div>`).join('')}</div>`
+      <h3>กระเป๋า</h3><div class="bag">${this.inv.bag.map((id, i) => `<div class="cell" data-cell="${i}">${id ? this.icon(id) : ''}</div>`).join('')}</div></div>`
   }
   private placeOf(e: Element | null): { p: Place; el: HTMLElement } | null {
     const el = e?.closest<HTMLElement>('[data-slot],[data-cell]'); if (!el || !this.gearEl.contains(el)) return null
@@ -105,9 +107,9 @@ export class Hud {
     const g = this.gearEl
     g.addEventListener('pointerdown', e => { const q = this.placeOf(e.target as Element), id = q && this.inv.at(q.p); if (e.button || !q || !id) return; e.preventDefault(); this.drag = { from: q.p, id, x: e.clientX, y: e.clientY } })
     addEventListener('pointermove', e => {
-      const d = this.drag; if (!d) { const q = g.classList.contains('on') ? this.placeOf(e.target as Element) : null; this.showTip(q && this.inv.at(q.p), q?.p, q?.el); return }
+      const d = this.drag; if (!d) { if (e.pointerType !== 'mouse') return; const q = g.classList.contains('on') ? this.placeOf(e.target as Element) : null; this.showTip(q && this.inv.at(q.p), q?.p, q?.el); return }
       if (!d.ghost) {
-        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < (e.pointerType === 'mouse' ? 5 : 10)) return
         const src = this.placeOf(document.elementFromPoint(d.x, d.y))?.el; d.ghost = document.createElement('div'); d.ghost.className = 'ghost'; d.ghost.innerHTML = this.icon(d.id); document.body.append(d.ghost); src?.querySelector('.it')?.classList.add('gone'); this.showTip(null)
         for (const c of g.querySelectorAll<HTMLElement>('[data-slot]')) c.classList.toggle('can', 'cell' in d.from && c.dataset.slot === ITEMS[d.id].slot)
       }
@@ -116,12 +118,15 @@ export class Hud {
       if (over !== d.over) { d.over?.classList.remove('over'); over?.classList.add('over'); d.over = over }
     })
     addEventListener('pointerup', e => {
-      const d = this.drag; if (!d) return; this.endDrag(); if (!d.ghost) return
+      const d = this.drag; if (!d) return; this.endDrag(); if (!d.ghost) { if (e.pointerType !== 'mouse') { const q = this.placeOf(e.target as Element); if (q) this.showTip(d.id, q.p, q.el, true) } return }
       const q = this.placeOf(document.elementFromPoint(e.clientX, e.clientY)), ok = q && this.inv.move(d.from, q.p); this.redraw(); if (!ok && q) this.nope('slot' in d.from ? d.from.slot : ITEMS[d.id].slot)
     })
     addEventListener('pointercancel', () => { if (this.drag) { this.endDrag(); this.redraw() } })
     const quick = (e: MouseEvent) => { const q = this.placeOf(e.target as Element); if (!q || !this.inv.at(q.p)) return; const ok = this.inv.quick(q.p); this.redraw(); if (!ok && 'slot' in q.p) this.nope(q.p.slot) }
-    g.addEventListener('dblclick', quick); g.addEventListener('contextmenu', e => { e.preventDefault(); quick(e) })
+    g.addEventListener('dblclick', quick); g.addEventListener('contextmenu', e => { e.preventDefault(); if (!finger.on) quick(e) })
+    // นิ้ว: แตะของ = การ์ดพร้อมปุ่มสวม แตะที่ว่าง = ปิดการ์ด
+    addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' && !(e.target as Element).closest?.('#tip, .it')) this.showTip(null) })
+    this.tip.addEventListener('click', e => { const p = this.tipAt; if (!p || !(e.target as Element).closest('button')) return; const ok = this.inv.quick(p); this.redraw(); if (!ok && 'slot' in p) this.nope(p.slot) })
   }
   private redraw() { this.showTip(null); if (this.hero && this.gearEl.classList.contains('on')) this.gear(this.hero) }
   private endDrag() { this.drag?.ghost?.remove(); this.drag = undefined }
@@ -129,16 +134,17 @@ export class Hud {
   private nope(s: Slot) { this.gearEl.querySelector(`[data-slot="${s}"]`)?.classList.add('nope') }
   /** การ์ดค่าพลังของชิ้นที่ชี้อยู่ เทียบกับชิ้นที่สวม */
   private tipKey = ''
-  private showTip(id: string | null, at?: Place, el?: HTMLElement) {
-    const key = id && at ? id + JSON.stringify(at) : ''; if (key === this.tipKey) return; this.tipKey = key; const t = this.tip; t.classList.toggle('on', !!key); if (!id || !at || !el) return
+  private tipAt?: Place
+  private showTip(id: string | null, at?: Place, el?: HTMLElement, tap = false) {
+    const key = id && at ? id + JSON.stringify(at) : ''; if (key === this.tipKey) return; this.tipKey = key; this.tipAt = at; const t = this.tip; t.classList.toggle('on', !!key); if (!id || !at || !el) return
     const it = ITEMS[id], worn = 'slot' in at, cur = worn ? null : this.inv.worn[it.slot] ? ITEMS[this.inv.worn[it.slot]!] : null, h = this.hero!, dif = (v: number, s: string) => worn || Math.abs(v) < 1e-6 ? '' : `<i class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '▲' : '▼'}${s}</i>`
     let rows = ''
     if (it.weapon) {
       const w = it.weapon, c = cur?.weapon, sum = (x: Weapon) => Math.round(x.combo.reduce((s, q) => s + q.dmg, 0) * h.max.atk / x.combo.length), row = (n: string, v: string | number, d: number) => `<dt>${n}</dt><dd>${v}${c ? dif(d, `${+Math.abs(d).toFixed(1)}`) : ''}</dd>`
       rows = row('ดาเมจเฉลี่ย', sum(w), c ? sum(w) - sum(c) : 0) + `<dt>คอมโบ</dt><dd>${w.combo.map(q => Math.round(q.dmg * h.max.atk)).join(' · ')}</dd>` + row('ระยะ', w.reach, c ? w.reach - c.reach : 0) + `<dt>สตามินาต่อฟัน</dt><dd>${w.stAttack}</dd>`
-      const d = (n: number) => Math.round(n * h.max.skill); rows = `<dl>${rows}</dl>` + (['q', 'e', 'r'] as SkillKey[]).map(k => { const s = w.skills[k]; return `<div class="skl"><kbd>${k.toUpperCase()}</kbd><b>${s.name}</b><em>${+(s.cd * h.max.cool).toFixed(1)} วิ</em><small>${typeof s.text === 'string' ? s.text : s.text(d)}</small></div>` }).join('')
+      const d = (n: number) => Math.round(n * h.max.skill); rows = `<dl>${rows}</dl>` + (['q', 'e', 'r'] as SkillKey[]).map(k => { const s = w.skills[k]; return `<div class="skl"><kbd>${finger.on ? SKILL_SVG[s.icon] : k.toUpperCase()}</kbd><b>${s.name}</b><em>${+(s.cd * h.max.cool).toFixed(1)} วิ</em><small>${typeof s.text === 'string' ? s.text : s.text(d)}</small></div>` }).join('')
     } else rows = `<dl>${BONUS.filter(b => it.bonus[b.key] || cur?.bonus[b.key]).map(b => { const v = it.bonus[b.key] ?? 0, d = v - (cur?.bonus[b.key] ?? 0); return `<dt>${b.name}</dt><dd>${v ? b.fmt(v) : '–'}${dif(d, b.fmt(Math.abs(d)).slice(1))}</dd>` }).join('')}</dl>`
-    t.style.setProperty('--a', '#' + it.accent.toString(16).padStart(6, '0')); t.innerHTML = `<header><img src="${this.pics[id] ?? ''}" alt=""><div><small>${SLOTS.find(s => s.key === it.slot)!.name}${worn ? ' · สวมอยู่' : ''}</small><b>${it.name}</b></div></header>${rows}`
+    t.style.setProperty('--a', '#' + it.accent.toString(16).padStart(6, '0')); t.innerHTML = `<header><img src="${this.pics[id] ?? ''}" alt=""><div><small>${SLOTS.find(s => s.key === it.slot)!.name}${worn ? ' · สวมอยู่' : ''}</small><b>${it.name}</b></div></header>${rows}${tap && !(worn && it.weapon) ? `<button>${worn ? 'ถอด' : 'สวมใส่'}</button>` : ''}`
     const r = el.getBoundingClientRect(), g = this.gearEl.getBoundingClientRect(); t.style.right = `${innerWidth - g.left + 12}px`; t.style.top = `${Math.max(12, Math.min(innerHeight - t.offsetHeight - 12, r.top - 20))}px`
   }
   // ---------- EXP และเลเวล ----------

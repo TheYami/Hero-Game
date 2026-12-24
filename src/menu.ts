@@ -1,6 +1,7 @@
 // หน้าจอที่คลุมเกม: เมนูหลัก หยุดเกม ปุ่มควบคุม และหน้าเลือกบอสของห้องทดสอบ · ใช้ได้ทั้งเมาส์ คีย์บอร์ด และจอย
-import { flush, gate, pollPad } from './input.ts'
+import { finger, flush, gate, pollPad } from './input.ts'
 import type { Sfx } from './sfx.ts'
+import { TOUCH_SVG as T } from './touch.ts'
 
 export type Screen = 'main' | 'sure' | 'keys' | 'pause' | 'pick'
 /** ศัตรูที่เลือกสู้ได้ในห้องทดสอบ */
@@ -12,6 +13,7 @@ export interface MenuEnv {
   play: () => void; fresh: () => void; lab: () => void; quit: () => void; fight: (id?: BoutId) => void; camp: () => void
 }
 const KEYS: [string, string][] = [['W A S D', 'เดิน'], ['คลิกซ้าย', 'ฟัน'], ['Shift', 'กลิ้งหลบ'], ['Space', 'กระโดด'], ['Q E R', 'สกิลของอาวุธ'], ['1', 'ดื่มยา'], ['F', 'พัก คุย เปิด เก็บของ'], ['Tab', 'ล็อกเป้า'], ['M', 'แผนที่'], ['ลูกศร · คลิกขวาลาก', 'หมุนกล้อง'], ['ล้อเมาส์', 'ซูม'], ['Esc', 'หยุดเกม · ค้างเพื่อข้ามฉาก']]
+const FINGERS: [string, string][] = [[T.stick, 'เดิน'], [T.drag, 'หมุนกล้อง'], [T.pinch, 'ซูม'], [T.attack, 'ฟัน · ค้างฟันต่อเนื่อง'], [T.roll, 'กลิ้งหลบ'], [T.jump, 'กระโดด'], [T.heal, 'ดื่มยา'], [T.lock, 'ล็อกเป้า'], [T.map, 'แผนที่']]
 const VOLUME = 'hero3d-volume'
 
 export class Menu {
@@ -42,7 +44,7 @@ export class Menu {
     this.at = s; gate.open = false; flush(); this.el.className = `on ${s}`; document.getElementById('ui')!.classList.toggle('front', this.front)
     this.el.innerHTML = s === 'main' ? `${logo}<nav>${e.saved ? item('play', 'เล่นต่อ', e.saved) + item('sure', 'เริ่มเกมใหม่') : item('play', 'เริ่มเกม')}${item('keys', 'ปุ่มควบคุม')}${vol}</nav><button class="spark" data-do="lab" tabindex="-1" aria-label="ห้องทดสอบ"></button>`
       : s === 'sure' ? `${logo}<nav><p>ลบความคืบหน้าเดิมแล้วเริ่มใหม่?</p>${item('back', 'ยกเลิก')}${item('fresh', 'ลบแล้วเริ่มใหม่')}</nav>`
-      : s === 'keys' ? `<h1>ปุ่มควบคุม</h1><dl>${KEYS.map(([k, t]) => `<dt>${k}</dt><dd>${t}</dd>`).join('')}</dl><nav>${item('back', 'กลับ')}</nav>`
+      : s === 'keys' ? `<h1>ปุ่มควบคุม</h1><dl>${(finger.on ? FINGERS : KEYS).map(([k, t]) => `<dt>${k}</dt><dd>${t}</dd>`).join('')}</dl><nav>${item('back', 'กลับ')}</nav>`
       : s === 'pause' ? `<h1>หยุดเกม</h1><nav>${item('back', 'เล่นต่อ')}${e.dev && e.fighting() ? item('again', 'สู้ใหม่') + item('camp', 'กลับไปกองไฟ') : ''}${item('keys', 'ปุ่มควบคุม')}${vol}${item('quit', 'กลับเมนูหลัก')}</nav>`
       : `<div class="pick">${[true, false].map(m => `<h1>${m ? 'มินิบอส' : 'บอส'}</h1><div>${e.bouts.filter(b => b.mini === m).map(b => `<button data-do="fight:${b.id}" style="--a:${b.tint}">${b.pic ? `<img src="${b.pic}" alt="">` : ''}<b>${b.name}</b></button>`).join('')}</div>`).join('')}<nav>${item('back', 'กลับ')}</nav></div>`
     this.pick(this.items()[0])

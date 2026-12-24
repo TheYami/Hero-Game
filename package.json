@@ -4,6 +4,7 @@
   "description": "",
   "scripts": {
     "dev": "vite --port 5199",
+    "lan": "vite --port 5199 --host",
     "build": "tsc && vite build"
   },
   "keywords": [],

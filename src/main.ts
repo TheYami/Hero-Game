@@ -17,7 +17,8 @@ import { Inventory, type ArmId, type SetId } from './gear.ts'
 import { Menu, type Bout, type BoutId } from './menu.ts'
 import { DemonKing, KING } from './foe.ts'
 import { shootItems } from './thumbs.ts'
-import { bindInput, camKeys, gate, look, pollPad, take } from './input.ts'
+import { bindInput, camKeys, gate, look, phone, pollPad, take } from './input.ts'
+import { Touch } from './touch.ts'
 import { impact, skillFx } from './fx.ts'
 import { GRADE, MOODS, sky, softDot } from './look.ts'
 import { press, setGrassDensity, wind } from './nature.ts'
@@ -47,13 +48,13 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap
 const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x1a1240, .006)
 const camera = new THREE.PerspectiveCamera(50, 1, .1, 1200)
 // ภาพกลางแบบ HDR ลบรอยหยัก 4 เท่า
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })); composer.addPass(new RenderPass(scene, camera))
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: phone ? 2 : 4 })); composer.addPass(new RenderPass(scene, camera))
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .38, .55, .95); composer.addPass(bloom); composer.addPass(new OutputPass()); const grade = new ShaderPass(GRADE); composer.addPass(grade)
 
 // แสงหลักเปลี่ยนตามโซน (ดู MOODS ใน look.ts)
 const hemi = new THREE.HemisphereLight(); scene.add(hemi)
 const star = new THREE.DirectionalLight(); star.castShadow = true
-star.shadow.mapSize.set(2048, 2048); Object.assign(star.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 80 }); star.shadow.bias = -.0005; star.shadow.normalBias = .04
+star.shadow.mapSize.setScalar(phone ? 1024 : 2048); Object.assign(star.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 80 }); star.shadow.bias = -.0005; star.shadow.normalBias = .04
 scene.add(star)
 const heavens = sky(); scene.add(heavens.group, heavens.cloud)
 const ENV = { camp: heavens.bakeEnv(renderer, MOODS.camp), arena: heavens.bakeEnv(renderer, MOODS.arena), kingdom: heavens.bakeEnv(renderer, MOODS.kingdom), siege: heavens.bakeEnv(renderer, MOODS.siege), ruins: heavens.bakeEnv(renderer, MOODS.ruins), forest: heavens.bakeEnv(renderer, MOODS.forest) }
@@ -117,12 +118,12 @@ async function start() {
     { zone: 'ruins', at: altar.at, r: 2, id: 'holy', text: 'แตะแสง', show: there => { altar.light.visible = there; altar.tick(t) } },
     { zone: 'arena', at: arena.reward.at, r: 2.2, id: 'ember', text: 'หยิบถ่านไฟ', when: () => lab ? boss.dead || !!save.slimeDead : !!save.king, show: there => { arena.reward.root.visible = there } },
   ]
-  for (const ev of ['keydown', 'pointerdown', 'gamepadconnected']) addEventListener(ev, () => sfx.unlock())
+  for (const ev of ['keydown', 'pointerdown', 'pointerup', 'touchend', 'gamepadconnected']) addEventListener(ev, () => sfx.unlock())
   hero.onSfx = (n, pitch) => sfx.play(n, { pos: hero.root.position, pitch })
   boss.onSfx = (n, at, vol, pitch) => sfx.play(n, { pos: at, vol, pitch })
   hero.place(START, START_FACE)
   const wipe = () => { for (const k of knights) k.reset(); fx.clear(); kingFx.clear() }
-  bindInput(canvas)
+  bindInput(canvas); const touch = new Touch({ map: () => map.toggle() })
 
   // กล้องตามหลังแบบเกมแพลตฟอร์ม 3D: หมุนรอบตัวละคร ระยะซูมได้ ค่อย ๆ ไล่ตาม
   const cam = { yaw: .42, pitch: .38, dist: 8.5, zoom: 0, steep: 0, target: START.clone().setY(1.1), shake: 0 }
@@ -380,6 +381,7 @@ async function start() {
     const p = hero.root.position, told = !!story?.on || tale.on, prey = tale.on ? null : told ? story!.prey() : zone === 'arena' && boss.active && !boss.dead ? boss : zone === 'forest' ? foe() ?? brood.nearest(locked ? 24 : 13) ?? null : duel() ? duel() : city() ? horde.nearest(locked ? 24 : 15) ?? null : null, canLock = !!prey
     if (take('lock')) { locked = !locked && canLock && p.distanceTo(prey.pos) < 32; if (locked) sfx.play('lock') }
     if (!canLock) locked = false
+    touch.tick(hero, canLock, locked)
     horde.hold = brood.hold = locked
     // ระหว่างสู้บอส กล้องค่อย ๆ หมุนไปอยู่หลังเรามองไปทางบอสเอง (หยุดช่วยชั่วคราวเมื่อหมุนกล้องเอง)
     const fight = !!prey && !hero.dead && (told ? story!.duel : zone === 'arena' || !!foe() || !!duel()), manual = performance.now() - look.manual < 1500
@@ -547,12 +549,12 @@ async function start() {
     composer.render()
   }
   // ปรับความละเอียดกับความหนาแน่นหญ้าให้พอดีแรงเครื่องเอง: ช้าเกิน ~45 เฟรม/วินาที ลดลงทีละขั้น
-  const LEVELS = [[2, 1], [1.5, 1], [1.25, .85], [1, .7], [.8, .5], [.65, .35]] as const
+  const LEVELS: [number, number][] = phone ? [[1.5, .6], [1.25, .5], [1, .4], [.8, .28], [.65, .18]] : [[2, 1], [1.5, 1], [1.25, .85], [1, .7], [.8, .5], [.65, .35]]
   let level = LEVELS.findIndex(l => l[0] <= devicePixelRatio), slow = 0, seen = 0, before = 0, settled = false
   const setLevel = (i: number) => { level = i; const pr = Math.min(devicePixelRatio, LEVELS[i][0]); renderer.setPixelRatio(pr); composer.setPixelRatio(pr); setGrassDensity(LEVELS[i][1]); resize() }
   setLevel(level < 0 ? 3 : level)
   renderer.setAnimationLoop(() => {
-    const raw = clock.getDelta(); menu.tick(); if (menu.frozen) { composer.render(); return } frame(Math.min(raw, 1 / 20))
+    const raw = clock.getDelta(); menu.tick(); if (menu.frozen || touch.upright) { composer.render(); return } frame(Math.min(raw, 1 / 20))
     if (settled || raw > .25 || !document.hasFocus()) return
     seen++; slow += raw; if (seen < 90) return
     const avg = slow / seen; seen = slow = 0

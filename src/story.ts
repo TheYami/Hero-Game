@@ -7,6 +7,7 @@ import type { Horde } from './horde.ts'
 import { impact, skillFx, spiritMat } from './fx.ts'
 import type { Hud } from './hud.ts'
 import { flush, gate, tapped } from './input.ts'
+import { keyTip } from './touch.ts'
 import { collide } from './island.ts'
 import { CASTLE_Z, FOUNTAIN, PYRE, type Kingdom } from './kingdom.ts'
 import { FOLK, makeFolk } from './people.ts'
@@ -104,7 +105,7 @@ export class Story {
 
   // ---------- บทที่ 1: วันสงบสุข ----------
   private *day(): Script {
-    const e = this.e, { hero } = e, P = this.princess, key = (k: string, t: string) => `<span><kbd>${k}</kbd>${t}</span>`
+    const e = this.e, { hero } = e, P = this.princess, key = (k: string, t: string) => keyTip(k, t, hero.weapon)
     this.scene(true); e.hud.curtain(true, '#000', true); e.setZone('kingdom'); hero.refill(); hero.place(V(-.7, 0, -8.6), 0); hero.scene(true)
     P.sad(false).show(true).place(.75, -8.7, 0); this.baker.show(true).place(-3.9, 7.5, 2.6); this.child.show(true).place(3.4, 6.4, -2); this.guard.show(true).place(8, 7, -2.4); this.kids = 1
     yield .6
@@ -158,7 +159,7 @@ export class Story {
 
   // ---------- บทที่ 2: คืนที่ถูกเผา ----------
   private *night(retry: boolean): Script {
-    const e = this.e, { hero } = e, P = this.princess, key = (k: string, t: string) => `<span><kbd>${k}</kbd>${t}</span>`
+    const e = this.e, { hero } = e, P = this.princess, key = (k: string, t: string) => keyTip(k, t, hero.weapon)
     if (retry) { yield* this.black(true); e.hud.banner('', '') } else e.hud.curtain(true, '#000', true)
     this.scene(true); e.setZone('siege'); hero.respawn(V(0, 0, -8.6), 0); hero.scene(true); this.guard.sad(true).show(true).place(-2.6, 5.4, 2.4); this.guard.play('Lie_Idle', 0); this.guard.idle = 'Lie_Idle'; this.horde.muster()
     if (!retry) {
