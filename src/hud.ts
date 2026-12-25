@@ -196,7 +196,7 @@ export class Hud {
     for (const f of list) {
       const v = f.at.project(cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue
       let e = this.bars[n]; if (!e) { e = document.createElement('div'); e.className = 'foe'; e.innerHTML = '<i></i><span></span>'; $('#foes').append(e); this.bars.push(e) } n++
-      e.style.cssText = `transform:translate(${(v.x * .5 + .5) * innerWidth}px,${(-v.y * .5 + .5) * innerHeight}px) translate(-50%,-100%);opacity:${f.fade};width:${f.big ? 110 : 64}px`; (e.firstChild as HTMLElement).style.setProperty('--p', `${f.hp * 100}%`); e.lastChild!.textContent = String(f.dmg)
+      e.style.cssText = `transform:translate(${(v.x * .5 + .5) * innerWidth}px,${(-v.y * .5 + .5) * innerHeight}px) translate(-50%,-100%);opacity:${f.fade};width:${f.big ? 110 : 64}px`; (e.firstChild as HTMLElement).style.setProperty('--p', `${f.hp * 100}%`); e.lastChild!.textContent = f.dmg ? String(f.dmg) : ''
     }
     for (let i = n; i < this.bars.length; i++) this.bars[i].style.opacity = '0'
   }

@@ -5,7 +5,7 @@ import { TOUCH_SVG as T } from './touch.ts'
 
 export type Screen = 'main' | 'sure' | 'keys' | 'pause' | 'pick'
 /** ศัตรูที่เลือกสู้ได้ในห้องทดสอบ */
-export type BoutId = 'fire' | 'ice' | 'shock' | 'slime' | 'king' | 'keeper' | 'crow' | 'lantern'
+export type BoutId = 'fire' | 'ice' | 'shock' | 'slime' | 'king' | 'keeper' | 'crow' | 'lantern' | 'captain' | 'crab' | 'kraken'
 export interface Bout { id: BoutId; name: string; tint: string; mini: boolean; pic?: string }
 export interface MenuEnv {
   sfx: Sfx; /** ความคืบหน้าของเซฟ (ไม่มี = ยังไม่เคยเล่น) */ saved?: string; /** อยู่ในห้องทดสอบ */ dev: boolean; bouts: Bout[]

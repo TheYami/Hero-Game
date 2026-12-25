@@ -11,10 +11,11 @@ type Step = number | (() => boolean)
 export type Script = Generator<Step, void, void>
 const words = new Intl.Segmenter('th', { granularity: 'grapheme' }), el = (id: string) => document.getElementById(id)!
 /** ชาวบ้านที่หนีมาหลบในป่า */
-const CAST = { baker: ['คนขายขนมปัง', 1], child: ['เด็กน้อย', 1.45], lumber: ['คนตัดไม้', .72], fisher: ['ยายชาวประมง', .9], armsman: ['คนขายอาวุธ', .75], tailor: ['ช่างชุดเกราะ', 1.1], grocer: ['คนขายของชำ', 1.05], smith: ['ช่างตีบวก', .6], elder: ['ผู้ใหญ่บ้าน', .7], girl: ['เด็กหญิง', 1.5], farmer: ['ชาวไร่', .8] } as const
+const CAST = { baker: ['คนขายขนมปัง', 1], child: ['เด็กน้อย', 1.45], lumber: ['คนตัดไม้', .72], fisher: ['ยายชาวประมง', .9], armsman: ['คนขายอาวุธ', .75], tailor: ['ช่างชุดเกราะ', 1.1], grocer: ['คนขายของชำ', 1.05], smith: ['ช่างตีบวก', .6], elder: ['ผู้ใหญ่บ้าน', .7], girl: ['เด็กหญิง', 1.5], farmer: ['ชาวไร่', .8], charmer: ['คนขายเครื่องราง', 1.12], rigger: ['ช่างเชือก', .72], docker: ['คนขายของท่าเรือ', .85], lightman: ['คนเฝ้าประภาคาร', .68], deckboy: ['เด็กท่าเรือ', 1.4], stranger: ['ชายแปลกหน้า', .5] } as const
 /** คนที่อยู่ในป่า และคนในหมู่บ้านสายหมอก */
 export type WoodFolk = 'baker' | 'child' | 'lumber' | 'fisher'
 export const TOWNSFOLK = ['armsman', 'tailor', 'grocer', 'smith', 'elder', 'girl', 'farmer'] as const
+export const PORTFOLK = ['charmer', 'rigger', 'docker', 'lightman', 'deckboy', 'stranger'] as const
 export type Villager = keyof typeof CAST
 export class Tale {
   on = false; shot?: Shot; /** กำลังกดข้าม */ skipping = false
@@ -23,7 +24,7 @@ export class Tale {
   constructor(private hero: Player, private sfx: Sfx, scene: (v: Villager) => THREE.Object3D) {
     for (const k of Object.keys(CAST) as Villager[]) this.cast[k] = new Actor(makeFolk(k), FOLK[k].scale, { eye: 1.25, mood: FOLK[k].mood }).addTo(scene(k)).show(false)
     // เงาจริงของโมเดลละเอียดต้องวาดซ้ำทุกด้านของแสงกองไฟ แพงมาก ใช้เงากลมบนพื้นแทน
-    const disc = new THREE.CircleGeometry(.36, 24).rotateX(-Math.PI / 2), dark = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .32, depthWrite: false }); for (const a of Object.values(this.cast)) { a.root.traverse(o => { o.castShadow = false }); const s = new THREE.Mesh(disc, dark); s.position.y = .05; a.root.add(s) }
+    const disc = new THREE.CircleGeometry(.36, 24).rotateX(-Math.PI / 2), dark = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .32, depthWrite: false }); for (const [k, a] of Object.entries(this.cast)) { a.root.traverse(o => { o.castShadow = false }); if (k === 'stranger') continue; /* คนบนเรือดำไม่มีเงา */ const s = new THREE.Mesh(disc, dark); s.position.y = .05; a.root.add(s) }
     addEventListener('keydown', e => { if (e.code === 'Escape') this.down = true }); addEventListener('keyup', e => { if (e.code === 'Escape') this.down = false }); addEventListener('blur', () => { this.down = false })
     document.addEventListener('pointerdown', e => { if (this.on && (e.target as HTMLElement).id !== 'view') this.poke = true })
   }

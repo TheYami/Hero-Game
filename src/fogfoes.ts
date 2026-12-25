@@ -12,24 +12,28 @@ import type { AimTarget, Player } from './player.ts'
 import { ElementFx } from './slimeknight.ts'
 
 export type HauntId = 'keeper' | 'crow' | 'lantern'
-export const HAUNT: Record<HauntId, { name: string; hp: number; exp: number; gems: number; tint: string; scale: number; r: number; poise: number }> = {
+/** ตัวใหญ่ทั้งหมดที่ใช้สมองกลางนี้ (กัปตันกับปูอยู่ใน seabeasts.ts) */
+export type BeastId = HauntId | 'captain' | 'crab'
+export const HAUNT: Record<BeastId, { name: string; hp: number; exp: number; gems: number; tint: string; scale: number; r: number; poise: number }> = {
   keeper: { name: 'ผู้เฝ้าสุสาน', hp: 1750, exp: 300, gems: 4, tint: 'linear-gradient(90deg, #4a5a9a, #a8c8ff)', scale: 1.5, r: 1, poise: 220 },
   crow: { name: 'หุ่นไล่กาหมอก', hp: 1600, exp: 300, gems: 4, tint: 'linear-gradient(90deg, #a8641a, #ffd070)', scale: 1.5, r: .9, poise: 210 },
   lantern: { name: 'ปีศาจตะเกียงหมอก', hp: 5200, exp: 1100, gems: 6, tint: 'linear-gradient(90deg, #5a3a9a, #c8a0ff)', scale: 2.1, r: 1.25, poise: 380 },
+  captain: { name: 'กัปตันไร้เงา', hp: 3000, exp: 520, gems: 5, tint: 'linear-gradient(90deg, #146a6a, #7affe0)', scale: 1.55, r: .95, poise: 260 },
+  crab: { name: 'จ้าวก้ามประภาคาร', hp: 3400, exp: 560, gems: 5, tint: 'linear-gradient(90deg, #b8401e, #ffb070)', scale: 1.7, r: 2.1, poise: 320 },
 }
 type V3 = [number, number, number]
-type Co = Generator<number, void, unknown>
+export type Co = Generator<number, void, unknown>
 /** ท่าทาง: ลำตัว หมุนแขนขวา แขนซ้าย (x ลบ = ยกไปข้างหน้า) ความสูงลอย ยืดหด */
-interface Pose { lean: V3; R: V3; L: V3; y: number; sq: number }
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+export interface Pose { lean: V3; R: V3; L: V3; y: number; sq: number }
+export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const mix3 = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 const EASE = { in: (k: number) => k * k * k, out: (k: number) => 1 - (1 - k) ** 3, io: (k: number) => k * k * (3 - 2 * k) }
 
 // ---------- ร่าง ----------
-class Bits { p: THREE.BufferGeometry[] = []; add(g: THREE.BufferGeometry, c: number, at: V3 = [0, 0, 0], r: V3 = [0, 0, 0]) { g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...r)).setPosition(...at)); this.p.push(paint(g, c)); return this } mesh(m: THREE.Material) { const o = new THREE.Mesh(mergeGeometries(this.p), m); o.castShadow = true; return o } }
+export class Bits { p: THREE.BufferGeometry[] = []; add(g: THREE.BufferGeometry, c: number, at: V3 = [0, 0, 0], r: V3 = [0, 0, 0]) { g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...r)).setPosition(...at)); this.p.push(paint(g, c)); return this } mesh(m: THREE.Material) { const o = new THREE.Mesh(mergeGeometries(this.p), m); o.castShadow = true; return o } }
 /** ผ้าคลุมหมุนรอบแกน ชายขาดเป็นริ้ว */
-function robe(pts: [number, number][], rag: number, folds: number) { const g = new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(p => new THREE.Vector2(...p))).getPoints(26), 54), p = g.attributes.position, top = pts[0][1], low = pts[pts.length - 1][1]; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), k = THREE.MathUtils.clamp((top - y) / (top - low), 0, 1), f = 1 + Math.sin(a * folds) * .09 * k + Math.sin(a * (folds * 2 + 1) + 1) * .04 * k; p.setXYZ(i, x * f, y + (Math.sin(a * folds + .8) * .5 + Math.sin(a * (folds + 4) * 2) * .5) * rag * k * k * k, z * f) } g.computeVertexNormals(); return g }
-interface Body { root: THREE.Group; lift: THREE.Group; torso: THREE.Group; head: THREE.Group; arms: [THREE.Group, THREE.Group]; mats: (THREE.Material & { opacity: number })[]; tip: [THREE.Vector3, THREE.Vector3]; lamp?: { g: THREE.Group; core: THREE.MeshBasicMaterial; halo: THREE.Sprite }; glow: THREE.MeshBasicMaterial; skin: THREE.MeshStandardMaterial }
+export function robe(pts: [number, number][], rag: number, folds: number) { const g = new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(p => new THREE.Vector2(...p))).getPoints(26), 54), p = g.attributes.position, top = pts[0][1], low = pts[pts.length - 1][1]; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), k = THREE.MathUtils.clamp((top - y) / (top - low), 0, 1), f = 1 + Math.sin(a * folds) * .09 * k + Math.sin(a * (folds * 2 + 1) + 1) * .04 * k; p.setXYZ(i, x * f, y + (Math.sin(a * folds + .8) * .5 + Math.sin(a * (folds + 4) * 2) * .5) * rag * k * k * k, z * f) } g.computeVertexNormals(); return g }
+export interface Body { root: THREE.Group; lift: THREE.Group; torso: THREE.Group; head: THREE.Group; arms: [THREE.Group, THREE.Group]; mats: (THREE.Material & { opacity: number })[]; tip: [THREE.Vector3, THREE.Vector3]; lamp?: { g: THREE.Group; core: THREE.MeshBasicMaterial; halo: THREE.Sprite }; glow: THREE.MeshBasicMaterial; skin: THREE.MeshStandardMaterial }
 function build(id: HauntId): Body {
   const root = new THREE.Group(), lift = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group(), R = new THREE.Group(), L = new THREE.Group(); root.add(lift); lift.add(torso); torso.add(head, R, L); lift.scale.setScalar(HAUNT[id].scale)
   const skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82, side: THREE.DoubleSide, transparent: true, emissive: 0x9ab0ff, emissiveIntensity: 0 }); addRim(skin, id === 'crow' ? 0xffd8a0 : 0xa8b8ff, 2.6, .5, true)
@@ -59,8 +63,9 @@ function build(id: HauntId): Body {
   }
   torso.add(b.mesh(skin)); head.add(h.mesh(skin), e.mesh(glow)); R.add(r.mesh(skin)); L.add(l.mesh(skin)); const sy = id === 'lantern' ? 1.92 : 1.52, sx = id === 'crow' ? .42 : .5; R.position.set(-sx, sy, .02); L.position.set(sx, sy, .02); return out
 }
-const REST: Record<HauntId, Pose> = {
+const REST: Record<BeastId, Pose> = {
   keeper: { lean: [.22, .1, 0], R: [-.5, 0, -.25], L: [-.6, 0, .3], y: 0, sq: 1 }, crow: { lean: [0, 0, .06], R: [-.35, 0, -.7], L: [0, 0, 1.35], y: 0, sq: 1 }, lantern: { lean: [.12, 0, 0], R: [-1.15, 0, -.35], L: [-.45, 0, .45], y: .75, sq: 1 },
+  captain: { lean: [.06, .15, 0], R: [-.5, .2, -.35], L: [-.35, 0, .3], y: 0, sq: 1 }, crab: { lean: [0, 0, 0], R: [0, .35, 0], L: [0, -.35, 0], y: 0, sq: 1 },
 }
 
 // ---------- สมองกลางของตัวใหญ่ ----------
@@ -69,8 +74,8 @@ export abstract class Haunt {
   protected pose: Pose; protected yaw = 0; protected co?: Co; protected wait = 0; protected dt = 0; protected t = Math.random() * 9; protected trail = new SwordTrail(); protected slash = false; protected hidden = false; protected fade = 1; protected spin = 0; protected poise = 0; /** ฟันโดนตัวจริงตอนแยกร่าง */ protected caught = false
   private flash = 0; private lastSwing = -1; private lastBash = -1; private keys = new Set<number>(); private last = ''; private shade: THREE.Mesh; private glint: THREE.Sprite; private glintT = 0; private lanes: ReturnType<ElementFx['mark']>[] = []
   protected abstract moves: Record<string, [number, number, boolean?]>
-  constructor(readonly id: HauntId, protected hero: Player, protected stage: Stage, protected fx: ElementFx, protected orbs: Orbs, protected world: THREE.Object3D, protected home: Plot = DEN[id]) {
-    const I = HAUNT[id]; this.name = I.name; this.tint = I.tint; this.hp = this.maxHp = I.hp; this.body = build(id); this.pos = this.body.root.position; this.pose = structuredClone(REST[id]); this.aim = { p: this.pos, r: I.r }
+  constructor(readonly id: BeastId, protected hero: Player, protected stage: Stage, protected fx: ElementFx, protected orbs: Orbs, protected world: THREE.Object3D, protected home: Plot = DEN[id as HauntId], make: () => Body = () => build(id as HauntId)) {
+    const I = HAUNT[id]; this.name = I.name; this.tint = I.tint; this.hp = this.maxHp = I.hp; this.body = make(); this.pos = this.body.root.position; this.pose = structuredClone(REST[id]); this.aim = { p: this.pos, r: I.r }
     this.shade = new THREE.Mesh(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false })); this.glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xfff6c8, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending })); this.glint.renderOrder = 10; this.glint.visible = false; world.add(this.body.root, this.shade, this.glint, this.trail.mesh); this.reset()
   }
   get hitR() { return HAUNT[this.id].r } get focus() { return V(this.pos.x, 1.25 * HAUNT[this.id].scale, this.pos.z) } get up() { return !this.hidden }
@@ -102,7 +107,7 @@ export abstract class Haunt {
   protected draw(dt: number) {
     const B = this.body, P = this.pose; this.flash = Math.max(0, this.flash - dt * 6); B.skin.emissiveIntensity = this.flash * .7; const a = wrap(this.yaw - B.root.rotation.y); B.root.rotation.y = this.spin ? this.yaw + this.spin : B.root.rotation.y + a * Math.min(1, 14 * dt); this.dress(B, P, this.hidden ? 0 : this.fade, dt)
     this.shade.visible = !this.hidden && this.fade > .3; this.shade.position.set(this.pos.x, .04, this.pos.z); this.shade.scale.setScalar(this.hitR * 1.25 / (1 + P.y * .2)); if (P.y < 1 && !this.hidden) press.stamp(this.pos.x, this.pos.z, this.hitR * 1.5)
-    if (B.root.visible) { B.root.updateMatrixWorld(true); const x = B.arms[0].localToWorld(B.tip[0].clone()), y = B.arms[0].localToWorld(B.tip[1].clone()); this.trail.update(dt, x, y, this.slash, new THREE.Color(this.id === 'crow' ? 0xffc060 : 0xa8c0ff)) }
+    if (B.root.visible) { B.root.updateMatrixWorld(true); const x = B.arms[0].localToWorld(B.tip[0].clone()), y = B.arms[0].localToWorld(B.tip[1].clone()); this.trail.update(dt, x, y, this.slash, new THREE.Color(this.id === 'crow' ? 0xffc060 : this.id === 'captain' ? 0x7affe0 : 0xa8c0ff)) }
     if (this.glintT > 0) { this.glintT -= dt; const k = 1 - this.glintT / .4; this.glint.visible = this.glintT > 0; this.glint.position.set(this.pos.x, HAUNT[this.id].scale * 2.4 + P.y, this.pos.z); this.glint.scale.setScalar(Math.sin(Math.min(k * 1.6, 1) * Math.PI / 2) * 3 * (1 - Math.max(0, k - .6) / .4)); this.glint.material.rotation = k * 1.2 } else this.glint.visible = false
   }
   protected touch(at: THREE.Vector3, r: number): 'swing' | 'bash' | undefined {

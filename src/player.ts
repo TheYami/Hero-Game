@@ -8,13 +8,13 @@ import { guardDome, impact, skillFx, spiritMat, SwordTrail } from './fx.ts'
 import { Cape, HeroSkin, ornaments, OUTFITS, type Outfit } from './outfit.ts'
 import { collide, type Colliders } from './island.ts'
 import type { SfxName } from './sfx.ts'
-import { moonScythe, slimeHammer } from './gadgets.ts'
+import { harpoonMesh, moonScythe, slimeHammer } from './gadgets.ts'
 import { burntblade, dawnblade, divine } from './divine.ts'
 import { SET_FX, type Bonus, type Piece, type SetId } from './gear.ts'
 import { derive, type Build, type Power } from './growth.ts'
 import { ELEMENTS } from './boss.ts'
 import { Whip, type Lash } from './whip.ts'
-import { DAWN, GREATSWORD as GS, SWORD_SHIELD as SS, WHIP, WEAPON_MESHES, WEAPONS, type SkillKey, type Swing, type Weapon, HAMMER, MOON } from './weapons.ts'
+import { DAWN, GREATSWORD as GS, SWORD_SHIELD as SS, WHIP, WEAPON_MESHES, WEAPONS, type SkillKey, type Swing, type Weapon, HAMMER, MOON, SPEAR } from './weapons.ts'
 
 type State = 'move' | 'roll' | 'attack' | 'sit' | 'stand' | 'hurt' | 'heal' | 'dead' | 'guard' | 'block' | 'bash' | 'leap' | 'slam' | 'cast' | 'scene'
 const WALK = 3.2, RUN = 6.2, GRAV = 30, JUMP = 10.5
@@ -53,10 +53,12 @@ export class Player {
   kit: Record<Tool, number> = { bomb: 0, brew: 0, stone: 0 }; onTool: (k: Tool, to: THREE.Vector3) => void = () => {}; private brewing = false
   /** คมจันทร์ที่ขว้าง และวงแสงซ้ำของเคียว */
   onMoon: (dmg: number) => void = () => {}; onEcho: (at: THREE.Vector3, dmg: number) => void = () => {}
+  /** ฉมวกที่ขว้าง และน้ำวน */
+  onHook: (dmg: number) => void = () => {}; onPool: (at: THREE.Vector3, dmg: number, burst: number) => void = () => {}
   /** ระเบิดดาเมจเป็นวง (แส้) */
-  onBurst: (at: THREE.Vector3, r: number, dmg: number, force: number) => void = () => {}
+  onBurst: (at: THREE.Vector3, r: number, dmg: number, force: number) => void = () => {}; /** แทงเป็นแนวจาก a ถึง b */ onSpear: (a: THREE.Vector3, b: THREE.Vector3, r: number, dmg: number, force: number) => void = () => {}
   /** เส้นแส้ (อยู่ในพิกัดโลก) และสิ่งที่กำลังรัด/ฟาด */
-  whip = new Whip(); private lashAt?: AimTarget; private lashing = false; private castT = 0; private castN = 0; private casting: '' | 'grab' | 'tri' | 'fly' | 'bomb' | 'stone' | 'slap' | 'ripple' = ''; private hops = 0; private triTo = new THREE.Vector3()
+  whip = new Whip(); private lashAt?: AimTarget; private lashing = false; private castT = 0; private castN = 0; private casting: '' | 'grab' | 'tri' | 'fly' | 'bomb' | 'stone' | 'slap' | 'ripple' | 'hook' | 'flurry' | 'pool' = ''; private hops = 0; private triTo = new THREE.Vector3()
   // ---------- ผลครบชุดและเครื่องราง ----------
   /** ผลครบชุดที่ทำงานอยู่ (main.ts เป็นคนใส่) และดาเมจเป็นวงจากผลชุด */
   perk: { id: SetId; lv: 0 | 1 } | null = null; onPulse: (at: THREE.Vector3, r: number, dmg: number) => void = () => {}
@@ -113,7 +115,7 @@ export class Player {
     const moves = bakeMoves(m); this.makeGhosts(g.scene)
     let base!: THREE.MeshStandardMaterial; m.traverse(o => { const x = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; if (x?.map) base ??= x })
     this.skin = new HeroSkin(base); m.traverse(o => { const x = o as THREE.Mesh; if (x.isMesh) x.material = WEAPON_MESHES.includes(o.name) ? this.skin.blade : this.skin.body }); this.helmSkin = new HeroSkin(base, this.skin); (m.getObjectByName('Knight_Helmet') as THREE.Mesh).material = this.helmSkin.body
-    m.getObjectByName('Knight_Cape')!.visible = false; this.cape = new Cape(m); this.makeFlask(); m.getObjectByName('handslotr')!.add(dawnblade(), burntblade(), moonScythe(), slimeHammer(), this.whip.handle); m.scale.setScalar(.72); this.root.add(m, this.dome.mesh)
+    m.getObjectByName('Knight_Cape')!.visible = false; this.cape = new Cape(m); this.makeFlask(); m.getObjectByName('handslotr')!.add(dawnblade(), burntblade(), moonScythe(), slimeHammer(), harpoonMesh(), this.whip.handle); m.scale.setScalar(.72); this.root.add(m, this.dome.mesh)
     // เงาวงกลมใต้เท้า ช่วยกะระยะตอนกระโดดแบบเกมแพลตฟอร์ม
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(.42, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false })); this.blob.rotation.x = -Math.PI / 2
     this.mixer = new THREE.AnimationMixer(m)
@@ -439,6 +441,7 @@ export class Player {
   private lashCast() {
     const p = this.root.position
     if (this.casting === 'slap' || this.casting === 'ripple') { this.hammerCast(); return }
+    if (this.casting === 'hook' || this.casting === 'flurry' || this.casting === 'pool') { this.spearCast(); return }
     if (!this.castN && this.casting === 'bomb' && this.castT >= .3) { this.castN = 1; this.onTool('bomb', this.triTo.clone()) }
     if (!this.castN && this.casting === 'fly' && this.castT >= MOON.flyAt) { this.castN = 1; this.onMoon(Math.round(MOON.flyDmg * this.max.skill)); this.onSfx('ray', .9) }
     if (this.casting === 'stone') { if (Math.random() < .6) { const a = Math.random() * 6.283; skillFx.motes(p.clone().add(new THREE.Vector3(Math.cos(a), .1, Math.sin(a))), 1, 0x7affb0, .3, .1, 1, 2.4) } if (!this.castN && this.castT >= 1.1) { this.castN = 1; this.onTool('stone', p) } }
@@ -463,7 +466,7 @@ export class Player {
   private tri(want?: number, aim?: THREE.Vector3) { this.aimAt(want, aim, WHIP.triRange); this.triTo.copy(this.front(4.5, 0)).setY(0); this.state = 'cast'; this.casting = 'tri'; this.castT = 0; this.castN = 0; this.timer = WHIP.triTime; this.vel.set(0, 0, 0); this.play('X_WhipTri', .05, 1, true); this.onSfx('chargeUp', 1.5) }
   /** ใช้สกิลตามอาวุธที่สวม */
   private skill(k: SkillKey, want?: number, aim?: THREE.Vector3) {
-    this.cd[k] = this.cdOf(k); this.casting = ''
+    this.cd[k] = this.cdOf(k); this.casting = ''; if (this.fx('tide')) this.pend.push({ at: this.root.position.clone().setY(0), t: .25, r: 3.6, dmg: this.fx('tide'), c: 0x5ae0d0 })
     if (this.weapon.id === 'dawnblade') { if (k === 'q') this.volley(want, aim); else if (k === 'e') this.riftDash(want, aim); else this.leap(want, aim, JUDGE) }
     else if (this.weapon.id === 'swordShield') { if (k === 'q') this.guard(); else if (k === 'e') this.bash(want, aim); else this.leap(want, aim) }
     else if (this.weapon.id === 'slimeWhip') { if (k === 'q') this.grab(want, aim); else if (k === 'e') { this.startSwing(WHIP.coil, 1.1, false); this.vel.set(0, 0, 0); this.fov = 7 } else this.tri(want, aim) }
@@ -471,6 +474,10 @@ export class Player {
     else if (this.weapon.id === 'slimeHammer') {
       if (k === 'r') { this.hops = 0; this.leap(want, aim, BOUNCE); return }
       this.aimAt(want, aim, k === 'q' ? 4 : 8); this.state = 'cast'; this.casting = k === 'q' ? 'slap' : 'ripple'; this.castT = this.castN = 0; this.timer = k === 'q' ? .85 : 1.35; this.vel.set(0, 0, 0); this.play(k === 'q' ? 'X_Cut1' : 'X_Heavy', .05, k === 'q' ? 1.1 : 1.25, true); this.onSfx('swing', .7)
+    }
+    else if (this.weapon.id === 'harpoon') {
+      const t = this.aimAt(want, aim, k === 'q' ? SPEAR.hookRange : k === 'e' ? 5 : SPEAR.poolRange); this.state = 'cast'; this.casting = k === 'q' ? 'hook' : k === 'e' ? 'flurry' : 'pool'; this.castT = this.castN = 0; this.vel.set(0, 0, 0)
+      if (k === 'q') { this.timer = .95; this.play('Throw', .05, 1.7, true); this.onSfx('swing', 1.3) } else if (k === 'e') { this.timer = 1.1; this.fov = 5 } else { const a = aim ?? t?.p, p = this.root.position, d = a ? Math.min(SPEAR.poolRange, Math.hypot(a.x - p.x, a.z - p.z)) : 5; this.triTo.copy(this.front(d, 0)).setY(0); this.timer = 1.2; this.play('X_Call', .05, 1.2, true); this.onSfx('chargeUp', 1.2) }
     }
     else { if (k === 'q') this.spin(); else if (k === 'e') this.heavy(want, aim); else this.thrust(want, aim) }
   }
@@ -496,6 +503,13 @@ export class Player {
     const c = 0x8ae85a, H = HAMMER
     if (this.casting === 'slap' && !this.castN && this.castT >= H.slapAt) { this.castN = 1; const at = this.front(1.7, 0); skillFx.ring(this.front(1.6, .9), this.face, 3, c); skillFx.motes(at.clone().setY(.9), 34, c, 9, .4, .6, -.6); impact.flash(at.clone().setY(1), 3, 0xd8ffb0); this.onSfx('boing', .7); this.onSfx('bash', .8); this.onQuake(.4); this.fov = 5; this.onBurst(at, H.slapR, Math.round(H.slapDmg * this.max.skill), H.slapForce) }
     if (this.casting === 'ripple') while (this.castN < H.rippleAt.length && this.castT >= H.rippleAt[this.castN]) { const n = this.castN++, at = this.front(1.8 + n * H.rippleStep, 0); skillFx.slam(at, H.rippleR, c, .8); skillFx.motes(at.clone().setY(.4), 20, c, 6, .4, .7, .4); this.onSfx(n ? 'gloop' : 'slam', .9 + n * .15); this.onQuake(n ? .18 : .45); this.onBurst(at, H.rippleR, Math.round(H.rippleDmg * this.max.skill), 6) }
+  }
+  // ---------- สกิลฉมวก ----------
+  private spearCast() {
+    const c = 0x5ae0d0, S = SPEAR, mul = this.max.skill, w = this.root.getObjectByName('Harpoon')
+    if (this.casting === 'hook') { if (w) w.visible = this.castT < S.hookAt || this.castT > .92; if (!this.castN && this.castT >= S.hookAt) { this.castN = 1; this.onHook(Math.round(S.hookDmg * mul)); this.onSfx('dash', 1.3); this.onSfx('block', 1.6); this.onQuake(.15) } }
+    else if (this.casting === 'pool') { if (!this.castN && this.castT >= S.poolAt) { this.castN = 1; this.onPool(this.triTo.clone(), Math.round(S.poolDmg * mul), Math.round(S.burstDmg * mul)); this.onSfx('swell', .8); this.onQuake(.3) } }
+    else while (this.castN < S.stabAt.length && this.castT >= S.stabAt[this.castN]) { const n = this.castN++, end = this.castN === S.stabAt.length; this.play('X_Thrust', .02, end ? 1.8 : 3.4, true); if (this.cur) this.cur.time = .13; const s = (n % 2 ? 1 : -1) * (end ? 0 : .3), f = this.face; this.face += s * .3; const a = this.front(1.3, 0), b = this.front(end ? 3.4 : 2.9, 0); this.face = f; for (let i = 0; i < 6; i++) skillFx.motes(a.clone().lerp(b, i / 5).setY(1 + s * .5), 2, c, 1.2, .05, .3, 0); impact.flash(b.clone().setY(1), end ? 3.2 : 1.8, 0xd8fff8); this.onSfx('swing', end ? .8 : 1.5 + n * .1); this.onSpear(a, b, end ? S.stabR + .4 : S.stabR, Math.round((end ? S.stabLast : S.stabDmg) * mul), end ? 8 : 1); if (end) { skillFx.ring(this.front(2.4, 1), this.face, 2.2, c); this.onQuake(.35) } }
   }
   // ---------- สกิลดาบสองมือ ----------
   /** Q หมุนดาบรอบตัว 2 รอบ (โดนรอบทิศ) */

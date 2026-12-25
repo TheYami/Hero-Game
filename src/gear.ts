@@ -25,6 +25,7 @@ const SETS: Record<SetId, Record<Piece, Bonus>> = {
   ember: { helm: { def: .03, skill: .06 }, armor: { def: .08, skill: .1 }, cape: { find: .2 } },
   mist: { helm: { atk: .04, find: .05 }, armor: { def: .09, st: 15 }, cape: { cool: .06, st: 10 } },
   slime: { helm: { def: .02, hp: 8 }, armor: { def: .06, hp: 18 }, cape: { st: 12, heal: 5 } },
+  tide: { helm: { def: .03, atk: .04 }, armor: { def: .1, hp: 12, skill: .06 }, cape: { cool: .08, st: 8 } },
   royal: { helm: { def: .06, hp: 20 }, armor: { def: .16, hp: 40 }, cape: { st: 20, cool: .06 } },
 }
 /** ตีบวกได้สูงสุด และค่าที่เพิ่มต่อหนึ่งขั้นของแต่ละช่อง */
@@ -38,9 +39,10 @@ export const SET_FX: Record<SetId, SetFx> = {
   ember: { name: 'ไฟลาม', arm: 'greatsword', v: [45, 80], text: v => `โจมตีโดนครบ 5 ครั้ง ไฟระเบิดรอบเป้า ดาเมจ ${v}` },
   mist: { name: 'ร่างหมอก', arm: 'moonScythe', v: [30, 50], text: v => `กลิ้งแล้วทิ้งร่างหมอกที่ระเบิด ดาเมจ ${v}` },
   slime: { name: 'เมือกสะท้อน', arm: 'slimeHammer', v: [50, 90], text: v => `โดนตีแล้วเมือกระเบิดรอบตัว ดาเมจ ${v} เดินบนเมือกไม่ช้า` },
+  tide: { name: 'คลื่นไร้เงา', arm: 'harpoon', v: [35, 60], text: v => `ใช้สกิลแล้วคลื่นซัดรอบตัว ดาเมจ ${v}` },
   royal: { name: 'องครักษ์รุ่งอรุณ', arm: 'dawnblade', v: [20, 35], text: v => `พลังโจมตีและพลังสกิล +${v}`, bonus: v => ({ atk: v / 100, skill: v / 100 }) },
 }
-/** เครื่องราง: สวมได้หนึ่งชิ้น เปิดให้ใช้เมื่อถึงเมืองท่า (save.charms) ตอนนี้ลองได้ในห้องทดสอบ */
+/** เครื่องราง: สวมได้หนึ่งชิ้น เปิดให้ใช้เมื่อถึงเมืองท่า (save.charms) */
 export type CharmId = 'dew' | 'fang' | 'eye' | 'bell' | 'heart' | 'feather'
 export const CHARMS: Record<CharmId, { name: string; accent: number; bonus: Bonus }> = {
   dew: { name: 'หยดน้ำค้างป่า', accent: 0x7af0c0, bonus: { regen: .3 } }, fang: { name: 'เขี้ยวปีศาจ', accent: 0xff6a5a, bonus: { atk: .12 } }, eye: { name: 'ตาหมอก', accent: 0x9ab4ff, bonus: { dodge: .08 } },
@@ -48,7 +50,7 @@ export const CHARMS: Record<CharmId, { name: string; accent: number; bonus: Bonu
 }
 export interface Item { id: string; slot: Slot; name: string; accent: number; set?: SetId; weapon?: Weapon; bonus: Bonus }
 export const ITEMS: Record<string, Item> = {}
-for (const w of Object.values(ARMORY)) ITEMS[w.id] = { id: w.id, slot: 'weapon', name: w.name, accent: w.id === 'swordShield' ? 0xffa860 : w.id === 'slimeWhip' ? 0xff7ac8 : w.id === 'moonScythe' ? 0x8ad4ff : w.id === 'slimeHammer' ? 0x8ae85a : w.id === 'dawnblade' ? 0xffc65a : 0xb8c8e8, weapon: w, bonus: {} }
+for (const w of Object.values(ARMORY)) ITEMS[w.id] = { id: w.id, slot: 'weapon', name: w.name, accent: w.id === 'swordShield' ? 0xffa860 : w.id === 'slimeWhip' ? 0xff7ac8 : w.id === 'moonScythe' ? 0x8ad4ff : w.id === 'slimeHammer' ? 0x8ae85a : w.id === 'harpoon' ? 0x5ae0d0 : w.id === 'dawnblade' ? 0xffc65a : 0xb8c8e8, weapon: w, bonus: {} }
 for (const o of Object.values(WARDROBE)) for (const s of SLOTS) if (s.key !== 'weapon' && s.key !== 'charm') ITEMS[`${o.id}.${s.key}`] = { id: `${o.id}.${s.key}`, slot: s.key, name: s.name + o.name, accent: o.accent, set: o.id, bonus: SETS[o.id][s.key] }
 for (const [k, c] of Object.entries(CHARMS)) ITEMS[`charm.${k}`] = { id: `charm.${k}`, slot: 'charm', name: c.name, accent: c.accent, bonus: c.bonus }
 /** ของแต่ละอันในกระเป๋ามีรหัสของตัวเอง: 'mist.helm' อันแรก 'mist.helm#2' อันที่สอง ตีบวกแยกกัน */

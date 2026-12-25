@@ -5,20 +5,24 @@ import { finger, flush, gate, pollPad } from './input.ts'
 import type { Tool } from './player.ts'
 import type { Sfx } from './sfx.ts'
 import { SHOPS, type ShopId } from './village.ts'
+import { PORT_SHOPS, type PortShop } from './port.ts'
+
+export type StoreId = ShopId | PortShop
+const SIGNS: Record<StoreId, { sign: string; tint: string }> = { ...SHOPS, ...PORT_SHOPS }
 
 /** ราคาเป็น soul */
-export const PRICE: Record<string, number> = { moonScythe: 500, 'shadow.helm': 100, 'shadow.armor': 180, 'shadow.cape': 100, 'mist.helm': 120, 'mist.armor': 220, 'mist.cape': 120, bomb: 15, brew: 30, stone: 20 }
+export const PRICE: Record<string, number> = { moonScythe: 500, 'shadow.helm': 100, 'shadow.armor': 180, 'shadow.cape': 100, 'mist.helm': 120, 'mist.armor': 220, 'mist.cape': 120, harpoon: 900, 'tide.helm': 190, 'tide.armor': 340, 'tide.cape': 190, 'charm.dew': 450, 'charm.bell': 700, bomb: 15, brew: 30, stone: 20 }
 /** ขวดยาเพิ่ม: ซื้อได้สามขวด แพงขึ้นทุกขวด · ตีบวกแต่ละขั้น [คริสตัล, soul] */
 export const FLASKS = [150, 300, 450], FORGE: [number, number][] = [[1, 40], [2, 80], [3, 120]]
 /** ราคาที่ร้านรับซื้อต่ออัน บวกเพิ่มให้ทุกขั้นที่ตีบวก · ของที่หาใหม่ไม่ได้ไม่อยู่ในนี้ = ขายไม่ได้ */
-export const WORTH: Record<string, number> = { moonScythe: 120, slimeHammer: 90, 'slime.helm': 25, 'slime.armor': 45, 'slime.cape': 25, 'mist.helm': 40, 'mist.armor': 70, 'mist.cape': 40, 'shadow.helm': 30, 'shadow.armor': 60, 'shadow.cape': 30 }, WORTH_PLUS = 20
+export const WORTH: Record<string, number> = { moonScythe: 120, harpoon: 200, 'tide.helm': 60, 'tide.armor': 105, 'tide.cape': 60, slimeHammer: 90, 'slime.helm': 25, 'slime.armor': 45, 'slime.cape': 25, 'mist.helm': 40, 'mist.armor': 70, 'mist.cape': 40, 'shadow.helm': 30, 'shadow.armor': 60, 'shadow.cape': 30 }, WORTH_PLUS = 20
 export const TOOL_MAX = 20
 const TOOLS: Record<Tool, [string, string]> = { bomb: ['ระเบิด', `ดาเมจ ${BOMB.dmg} เป็นวง`], brew: ['ยาพลัง', `พลังโจมตีและสกิล +${BREW.power * 100} นาน ${BREW.time} วิ`], stone: ['หินกลับกองไฟ', 'กลับกองไฟล่าสุด EXP ไม่หาย'] }
 export interface Till { soul: number; crystal: number; flask: number; tools: Record<Tool, number> }
 interface Row { id: string; pic: string; name: string; text: string; soul: number; tag?: string; /** ซื้อไม่ได้แล้ว */ done?: string; /** แถวขาย: soul ที่ได้ */ sell?: boolean }
 
 export class Shop {
-  at?: ShopId; private el = document.getElementById('shop')!; private rows: Row[] = []; private sel = 0; private pad: boolean[] = []; private axis = 0
+  at?: StoreId; private el = document.getElementById('shop')!; private rows: Row[] = []; private sel = 0; private pad: boolean[] = []; private axis = 0
   constructor(private e: { inv: Inventory; sfx: Sfx; pics: () => Record<string, string>; till: () => Till; /** จ่ายแล้วรับของ */ buy: (id: string, soul: number, gems: number) => void; sell: (id: string, soul: number) => void; closed: () => void }) {
     addEventListener('keydown', x => {
       if (!this.at || x.ctrlKey || x.metaKey || x.altKey || /^F\d/.test(x.code)) return
@@ -29,7 +33,7 @@ export class Shop {
     this.el.addEventListener('click', x => { const t = x.target as Element; if (t.closest('[data-x]')) { this.close(); return } const m = t.closest<HTMLElement>('[data-m]'); if (m) { this.turn(m.dataset.m === 'sell'); return } const f = t.closest<HTMLElement>('[data-f]'); if (f) { if (!this.dragged) { this.focus = f.dataset.f!; this.hit() } return } const b = t.closest<HTMLElement>('[data-i]'); if (!b) return; this.sel = +b.dataset.i!; if (this.sure && this.sure !== this.rows[this.sel]?.id) this.sure = ''; if (t.closest('button')) this.pay(this.sel); else this.draw() })
     this.bindDrag()
   }
-  open(id: ShopId) { this.at = id; this.sel = 0; this.selling = false; this.sure = ''; this.put = undefined; this.focus = ''; this.el.classList.toggle('forge', id === 'smith'); gate.open = false; flush(); this.draw(); this.el.classList.add('on'); this.el.scrollTop = 0 }
+  open(id: StoreId) { this.at = id; this.sel = 0; this.selling = false; this.sure = ''; this.put = undefined; this.focus = ''; this.el.classList.toggle('forge', id === 'smith'); gate.open = false; flush(); this.draw(); this.el.classList.add('on'); this.el.scrollTop = 0 }
   close() { if (!this.at) return; this.at = undefined; this.drag?.ghost?.remove(); this.drag = undefined; this.el.classList.remove('on'); pollPad(); flush(); gate.open = true; this.e.closed() }
   private effect(id: string, n?: number) {
     const b = this.e.inv.bonusOf(id, n), w = itemOf(id).weapon; if (w) { const k = 1 + (b.atk ?? 0); return `ดาเมจฟัน ${w.combo.map(c => Math.round(c.dmg * k)).join(' · ')}` }
@@ -37,18 +41,20 @@ export class Shop {
   }
   private list(): Row[] {
     const { inv } = this.e, t = this.e.till(), pic = (k: string) => this.e.pics()[k] ?? '', item = (id: string): Row => ({ id, pic: pic(id), name: itemOf(id).name, text: itemOf(id).weapon ? `${this.effect(id)}<br>${Object.values(itemOf(id).weapon!.skills).map(s => s.name).join(' · ')}` : this.effect(id), soul: PRICE[id], done: inv.has(id) ? 'มีแล้ว' : undefined })
-    if (this.selling) return inv.bag.filter((id): id is string => !!id && kindOf(id) in WORTH && (itemOf(id).slot === 'weapon') === (this.at === 'arms')).map(id => ({ ...item(id), pic: pic(kindOf(id)), name: inv.nameOf(id), text: this.effect(id), soul: WORTH[kindOf(id)] + (inv.plus[id] ?? 0) * WORTH_PLUS, done: undefined, sell: true }))
+    if (this.selling) return inv.bag.filter((id): id is string => !!id && kindOf(id) in WORTH && (this.at === 'rig' || (itemOf(id).slot === 'weapon') === (this.at === 'arms'))).map(id => ({ ...item(id), pic: pic(kindOf(id)), name: inv.nameOf(id), text: this.effect(id), soul: WORTH[kindOf(id)] + (inv.plus[id] ?? 0) * WORTH_PLUS, done: undefined, sell: true }))
     if (this.at === 'arms') return [item('moonScythe')]
     if (this.at === 'armor') return ['mist', 'shadow'].flatMap(s => ['helm', 'armor', 'cape'].map(p => item(`${s}.${p}`)))
-    if (this.at === 'goods') return [{ id: 'flask', pic: pic('flask'), name: 'ขวดยาเพิ่ม', text: 'จำนวนยา +1 ถาวร', tag: `${t.flask}/${FLASKS.length}`, soul: FLASKS[t.flask] ?? 0, done: t.flask >= FLASKS.length ? 'ครบแล้ว' : undefined }, ...(Object.keys(TOOLS) as Tool[]).map(k => ({ id: k, pic: pic(k), name: TOOLS[k][0], text: TOOLS[k][1], tag: `มี ${t.tools[k]}`, soul: PRICE[k], done: t.tools[k] >= TOOL_MAX ? 'เต็ม' : undefined }))]
+    if (this.at === 'rig') return ['harpoon', 'tide.helm', 'tide.armor', 'tide.cape'].map(item)
+    if (this.at === 'charm') return ['charm.dew', 'charm.bell'].map(item)
+    if (this.at === 'goods' || this.at === 'dock') return [{ id: 'flask', pic: pic('flask'), name: 'ขวดยาเพิ่ม', text: 'จำนวนยา +1 ถาวร', tag: `${t.flask}/${FLASKS.length}`, soul: FLASKS[t.flask] ?? 0, done: t.flask >= FLASKS.length ? 'ครบแล้ว' : undefined }, ...(Object.keys(TOOLS) as Tool[]).map(k => ({ id: k, pic: pic(k), name: TOOLS[k][0], text: TOOLS[k][1], tag: `มี ${t.tools[k]}`, soul: PRICE[k], done: t.tools[k] >= TOOL_MAX ? 'เต็ม' : undefined }))]
     return []
   }
   /** ร้านอาวุธกับร้านชุดเกราะรับซื้อของด้วย · sure = แถวที่กดขายไปแล้วหนึ่งที */
   private selling = false; private sure = ''
-  private get trades() { return this.at === 'arms' || this.at === 'armor' }
+  private get trades() { return this.at === 'arms' || this.at === 'armor' || this.at === 'rig' }
   private turn(sell: boolean) { if (sell === this.selling) return; this.selling = sell; this.sel = 0; this.sure = ''; this.e.sfx.play('lock'); this.draw(); this.el.scrollTop = 0 }
   private can(r: Row) { const t = this.e.till(); return r.sell || (!r.done && t.soul >= r.soul) }
-  private head() { const t = this.e.till(), s = SHOPS[this.at!]; return `<header style="--a:${s.tint}"><b>${s.sign}</b><span class="soul"><em></em>${t.soul.toLocaleString('en-US')}</span>${this.at === 'smith' ? `<span>${this.gem}${t.crystal}</span>` : ''}<button data-x aria-label="ปิด">✕</button></header>` }
+  private head() { const t = this.e.till(), s = SIGNS[this.at!]; return `<header style="--a:${s.tint}"><b>${s.sign}</b><span class="soul"><em></em>${t.soul.toLocaleString('en-US')}</span>${this.at === 'smith' ? `<span>${this.gem}${t.crystal}</span>` : ''}<button data-x aria-label="ปิด">✕</button></header>` }
   private get gem() { return `<img src="${this.e.pics().crystal ?? ''}" alt="คริสตัลตีบวก">` }
   private draw() {
     if (this.at === 'smith') { this.drawForge(); return }

@@ -2,7 +2,7 @@
 // เพิ่มชุดใหม่ = เพิ่มหนึ่งรายการใน OUTFITS แล้วเรียก giveOutfit(id) ใน main.ts ตรงจุดที่อยากให้เจอ
 import * as THREE from 'three'
 
-export type OutfitId = 'wanderer' | 'shadow' | 'holy' | 'ember' | 'mist' | 'slime'
+export type OutfitId = 'wanderer' | 'shadow' | 'holy' | 'ember' | 'mist' | 'slime' | 'tide'
 type Ramp = [dark: number, light: number]
 /** ข้อมูลสีและของประดับ ใช้ได้กับทุกตัวละคร */
 export interface Dress {
@@ -16,7 +16,7 @@ export interface Dress {
   /** รอยแตกเรืองแสงบนเกราะ ตาเรืองแสง */
   cracks?: number; eyes?: number
   cape: { out: number; lining: number; len: number; tatter: number; edge?: number }
-  helm?: 'horns' | 'wings' | 'crown' | 'rags' | 'hat' | 'gel'
+  helm?: 'horns' | 'wings' | 'crown' | 'rags' | 'hat' | 'gel' | 'tricorn'
   /** เขม่าและรอยไหม้บนชุด 0..1 */
   burn?: number
 }
@@ -30,6 +30,7 @@ export const OUTFITS: Record<OutfitId, Outfit> = {
   ember: { id: 'ember', name: 'อัศวินถ่านไฟ', steel: [0x241b17, 0x7a6257], plate: [0x17100e, 0x513f37], cloth: [0x3c0a04, 0xc4360f], trim: [0xa8590f, 0xffc45a], leather: [0x24120c, 0x6b3a22], metal: .45, rough: .4, accent: 0xff7a26, cracks: 0xff5a14, eyes: 0xffa03a, cape: { out: 0x5e1208, lining: 0xd8480f, len: 1.05, tatter: .4, edge: 0xff6a1a }, helm: 'horns' },
   mist: { id: 'mist', name: 'นักล่าหมอก', steel: [0x2c3a44, 0xa8c0cc], plate: [0x1c2830, 0x5c7684], cloth: [0x14282e, 0x3f7478], trim: [0x6a5a34, 0xe0cc90], leather: [0x2a1c14, 0x7a5638], metal: .35, rough: .5, accent: 0x7ae8e0, eyes: 0x9afff0, cape: { out: 0x24464c, lining: 0x8a7a54, len: 1.08, tatter: .3, edge: 0x3a8a88 }, helm: 'hat' },
   slime: { id: 'slime', name: 'นักล่าสไลม์', steel: [0x2c4a34, 0xb8e8b0], plate: [0x1c3a2c, 0x5aa070], cloth: [0x123a2a, 0x3fae6a], trim: [0x7a5a1c, 0xffd87a], leather: [0x3a2414, 0x9a6a3c], metal: .3, rough: .32, accent: 0x8ae85a, eyes: 0xc8ff8a, cape: { out: 0x3fa860, lining: 0xc8f08a, len: .92, tatter: .42, edge: 0x4aa03a }, helm: 'gel' },
+  tide: { id: 'tide', name: 'กะลาสีไร้เงา', steel: [0x1c343e, 0x8ab4bc], plate: [0x4a3418, 0xd8a850], cloth: [0x0c2a34, 0x2f7480], trim: [0x8a6420, 0xffd880], leather: [0x2a1a18, 0x7a4a3c], metal: .35, rough: .42, accent: 0x5ae0d0, eyes: 0x7affe0, cape: { out: 0x173c48, lining: 0x8a2f38, len: 1.04, tatter: .35, edge: 0xb88a3a }, helm: 'tricorn' },
 }
 
 // ---------- สีเกราะ ----------
@@ -130,6 +131,13 @@ export function ornaments(o: Dress) {
     const felt = new THREE.MeshStandardMaterial({ color: new THREE.Color(o.cloth[0]).lerp(new THREE.Color(o.cloth[1]), .45), roughness: .95, side: THREE.DoubleSide }), band = new THREE.MeshStandardMaterial({ color: o.leather[1], roughness: .8 }), g = new THREE.LatheGeometry([[0, 1.72], [.16, 1.68], [.3, 1.42], [.44, 1.08], [.52, .84], [.78, .79], [1.02, .74], [1.1, .72], [1.02, .7], [.5, .77]].map(p => new THREE.Vector2(p[0], p[1])), 40), p = g.attributes.position
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, z), e = Math.max(0, r - .55); p.setXYZ(i, x + Math.max(0, y - 1.2) * .3, y + e * (Math.abs(x) * .22 - Math.max(0, z) * .16), z - Math.max(0, y - 1.2) * .5) } g.computeVertexNormals()
     const b = new THREE.Mesh(new THREE.CylinderGeometry(.475, .52, .12, 32, 1, true), band), k = new THREE.Mesh(new THREE.BoxGeometry(.14, .13, .03), trim), f = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8).scale(.03, .36, .09), glow); b.position.y = .92; k.position.set(0, .92, .52); f.position.set(.5, 1.18, -.04); f.rotation.set(-.5, 0, -.35); head.add(new THREE.Mesh(g, felt), b, k, f)
+  }
+  if (o.helm === 'tricorn') { // หมวกสามมุม ปีกพับขึ้นสามด้านขลิบทอง ขนนกยาว และหัวกะโหลกไขว้
+    const felt = new THREE.MeshStandardMaterial({ color: 0x15323c, roughness: .92, side: THREE.DoubleSide }), g = new THREE.LatheGeometry([[0, 1.46], [.2, 1.44], [.4, 1.3], [.5, 1.04], [.54, .84], [.8, .8], [1.06, .8]].map(p => new THREE.Vector2(p[0], p[1])), 72), p = g.attributes.position, fold = (x: number, y: number, z: number) => { const r = Math.hypot(x, z), a = Math.atan2(x, z), e = Math.max(0, r - .56) / .5, u = (.5 - Math.cos(a * 3) * .5) * e; return [x * (1 - u * .34), y + u * .5 + e * .02, z * (1 - u * .34)] }
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, ...fold(p.getX(i), p.getY(i), p.getZ(i)) as [number, number, number]); g.computeVertexNormals(); head.add(new THREE.Mesh(g, felt))
+    const edge = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 72 }, (_, i) => new THREE.Vector3(...fold(Math.sin(i / 72 * T2) * 1.06, .8, Math.cos(i / 72 * T2) * 1.06))), true), 144, .026, 7, true), band = new THREE.Mesh(new THREE.TorusGeometry(.535, .035, 8, 40).rotateX(Math.PI / 2), trim); band.position.y = .9; head.add(new THREE.Mesh(edge, trim), band)
+    const bone = new THREE.MeshStandardMaterial({ color: 0xf0ead8, roughness: .7 }), sk = new THREE.Mesh(new THREE.SphereGeometry(.12, 16, 12).scale(1, 1, .6), bone), dark = new THREE.MeshBasicMaterial({ color: 0x081418 }); sk.position.set(0, 1.12, .52); head.add(sk); for (const s of [-1, 1]) { const h = new THREE.Mesh(new THREE.SphereGeometry(.032, 9, 7), dark), b = new THREE.Mesh(new THREE.CapsuleGeometry(.024, .34, 4, 8), bone); h.position.set(s * .045, 1.12, .588); b.position.set(0, 1.02, .52); b.rotation.z = s * 1.05; head.add(h, b) }
+    const fm = new THREE.MeshStandardMaterial({ color: 0xe8fff8, roughness: .7, emissive: o.accent, emissiveIntensity: .35, side: THREE.DoubleSide }); for (let i = 0; i < 3; i++) { const L = tube([[.5, .95, -.05 - i * .1], [.72, 1.35 - i * .06, -.2 - i * .12], [.7, 1.6 - i * .14, -.6 - i * .1], [.52, 1.5 - i * .18, -.95 - i * .06]], .1 - i * .015, .012, i === 1 ? glow : fm); L.scale.x = 1; head.add(L) }
   }
   if (o.helm === 'gel') { // วุ้นสไลม์หุ้มหัวหมวก ไหลย้อยเป็นหยด มีฟองและแกนเรืองแสงข้างใน
     const gel = new THREE.MeshPhysicalMaterial({ color: 0x6ad84a, roughness: .08, clearcoat: 1, transparent: true, opacity: .78, envMapIntensity: 1.8, emissive: 0x1c5a14, emissiveIntensity: .6 }), g = new THREE.SphereGeometry(1, 48, 24, 0, T2, 0, 1.75), p = g.attributes.position

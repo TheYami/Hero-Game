@@ -1,10 +1,10 @@
 // อาวุธและสกิล: สกิล Q E R ผูกกับอาวุธที่สวมอยู่ เปลี่ยนอาวุธ = เปลี่ยนท่าฟันและชุดสกิล
 export type SkillKey = 'q' | 'e' | 'r'
-export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri' | 'scythe' | 'crescent' | 'moon' | 'moonfall' | 'hammer' | 'slap' | 'ripple' | 'bounce'
+export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri' | 'scythe' | 'crescent' | 'moon' | 'moonfall' | 'hammer' | 'slap' | 'ripple' | 'bounce' | 'harpoon' | 'chain' | 'flurry' | 'whirlpool'
 export interface Skill { name: string; cd: number; /** d = คิดดาเมจตามสเตตัส */ text: string | ((d: (n: number) => number) => string); icon: SkillIcon }
 /** ท่าฟัน: ช่วงดาบโดน (hits เป็นสัดส่วนของคลิป วัดจากความเร็วปลายดาบจริง) จบท่าที่ end */
 export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number; /** ความเร็วเฉพาะท่า */ rate?: number; /** คลื่นดาบ: มุมเอียง หรือ 'ground' = คลื่นไถพื้น */ wave?: number | 'ground' }
-export type WeaponId = 'swordShield' | 'greatsword' | 'slimeWhip' | 'moonScythe' | 'slimeHammer'
+export type WeaponId = 'swordShield' | 'greatsword' | 'slimeWhip' | 'moonScythe' | 'slimeHammer' | 'harpoon'
 export interface Weapon {
   id: WeaponId | 'dawnblade'; name: string; text: string; icon: SkillIcon
   /** ชิ้นส่วนในโมเดลอัศวินที่โชว์ (ที่เหลือซ่อน) */
@@ -17,7 +17,7 @@ export interface Weapon {
   rare?: boolean
 }
 /** ชิ้นส่วนอาวุธทั้งหมดในโมเดล */
-export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade', 'SlimeWhip', 'MoonScythe', 'SlimeHammer']
+export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade', 'SlimeWhip', 'MoonScythe', 'SlimeHammer', 'Harpoon']
 
 /** ค่าตัวเลขของสกิลดาบโล่ */
 export const SWORD_SHIELD = {
@@ -50,6 +50,12 @@ export const HAMMER = {
   slapDmg: 55, slapR: 2.9, slapAt: .3, slapForce: 15,
   rippleDmg: 36, rippleR: 1.7, rippleStep: 1.8, rippleAt: [.44, .58, .72, .86],
   bounceDmg: 52, bounceR: 3.1, bounceWind: .2, bounceTime: .8, bounceHeight: 3.4, bounceMore: 2,
+}
+/** ค่าตัวเลขของฉมวกเรือดำ */
+export const SPEAR = {
+  hookDmg: 58, hookRange: 12, hookAt: .22,
+  stabDmg: 24, stabAt: [.12, .25, .38, .51, .7], stabLast: 60, stabR: 1.35,
+  poolDmg: 22, poolTicks: 6, poolR: 4, poolRange: 9, poolAt: .5, burstDmg: 85,
 }
 /** ค่าตัวเลขของดาบรุ่งอรุณ */
 export const DAWN = {
@@ -143,10 +149,28 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       r: { name: 'เด้งสามตลบ', cd: 18, icon: 'bounce', text: d => `ขี่ค้อนกระโดดทุบต่อกัน ${HAMMER.bounceMore + 1} ครั้ง ครั้งละ ${d(HAMMER.bounceDmg)} ตามเป้าที่ใกล้ที่สุด ลอยอยู่ไม่โดนดาเมจ` },
     },
   },
+  harpoon: {
+    id: 'harpoon', name: 'ฉมวกเรือดำ', text: 'ฉมวกยาวของลูกเรือไร้เงา แทงไกลและเร็ว ปลายผูกโซ่ไว้ขว้างเกี่ยว', icon: 'harpoon', rare: true,
+    show: ['Harpoon'], speed: 1.15, reach: 3.7, stAttack: 15, idle: '2H_Melee_Idle',
+    combo: [
+      { clip: 'X_Thrust', hits: [[.17, .42]], end: .5, pitch: 1.3, dmg: 34, arc: .75, rate: 1.7 },
+      { clip: 'X_Cut2', hits: [[.18, .5]], end: .74, pitch: 1.2, dmg: 32, arc: 1.7 },
+      { clip: 'X_Thrust', hits: [[.17, .46]], end: .62, pitch: .9, dmg: 58, reach: 4.5, arc: .65, rate: 1.4 },
+    ],
+    skills: {
+      q: { name: 'ฉมวกโซ่', cd: 6, icon: 'chain', text: d => `ขว้างฉมวกทะลุเป็นแนวไกล ${SPEAR.hookRange} ดาเมจ ${d(SPEAR.hookDmg)} ขากลับลากตัวเล็กมาหา` },
+      e: { name: 'แทงรัว', cd: 8, icon: 'flurry', text: d => `แทงต่อกัน ${SPEAR.stabAt.length} ครั้ง ครั้งละ ${d(SPEAR.stabDmg)} ครั้งสุดท้าย ${d(SPEAR.stabLast)}` },
+      r: { name: 'น้ำวนเรือดำ', cd: 18, icon: 'whirlpool', text: d => `เรียกน้ำวนใส่เป้าในระยะ ${SPEAR.poolRange} ดูดตัวเล็กเข้ากลางวง ดาเมจ ${d(SPEAR.poolDmg)} ${SPEAR.poolTicks} ครั้ง แล้วระเบิดอีก ${d(SPEAR.burstDmg)}` },
+    },
+  },
 }
 
 /** ไอคอนสกิลและอาวุธแบบ SVG */
 export const SKILL_SVG: Record<SkillIcon, string> = {
+  harpoon: '<svg viewBox="0 0 32 32"><path d="M4 28 22 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M29 3 26 14l-3-3-3 5-1-7 5-1z" fill="currentColor"/></svg>',
+  chain: '<svg viewBox="0 0 32 32"><path d="M31 9 22 5v8z" fill="currentColor"/><path d="M22 9h-4" stroke="currentColor" stroke-width="2.600"/><rect x="11" y="9" width="8" height="5" rx="2.500" stroke="currentColor" stroke-width="2" fill="none"/><rect x="6" y="14" width="8" height="5" rx="2.500" stroke="currentColor" stroke-width="2" fill="none"/><rect x="1" y="20" width="8" height="5" rx="2.500" stroke="currentColor" stroke-width="2" fill="none"/></svg>',
+  flurry: '<svg viewBox="0 0 32 32"><path d="M3 7h16M3 16h20M3 25h16" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/><path d="M19 3l7 4-7 4zM23 12l7 4-7 4zM19 21l7 4-7 4z" fill="currentColor"/></svg>',
+  whirlpool: '<svg viewBox="0 0 32 32"><path d="M16 17c0-2 3-2 3 0s-4 4-7 2-2-8 3-9 11 3 10 9-8 9-14 7-8-9-6-14S15 3 21 4" stroke="currentColor" stroke-width="2.600" fill="none" stroke-linecap="round"/></svg>',
   volley: '<svg viewBox="0 0 32 32"><path d="M16 1l2.4 5v11h-4.8V6zM6 7l2 4v9H4v-9zM26 7l2 4v9h-4v-9z" fill="currentColor"/><path d="M11.5 18h9M2.500 21h7M22.500 21h7M16 18v5M6 21v4M26 21v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 29h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".6"/></svg>',
   rift: '<svg viewBox="0 0 32 32"><path d="M3 29C10 20 20 10 30 3 24 13 14 23 3 29z" fill="currentColor"/><path d="M4 16l6-3M8 9l5-2M17 28l3-5M24 23l2-4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".75"/></svg>',
   judge: '<svg viewBox="0 0 32 32"><path d="M13 9h6v11l-3 6-3-6z" fill="currentColor"/><path d="M8 9h16M16 9V2" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M3 27q6-4 13 1 7-5 13-1M5 20l2 2M27 20l-2 2" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',
