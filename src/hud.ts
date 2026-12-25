@@ -3,7 +3,7 @@ import type * as THREE from 'three'
 import type { Player, Tool } from './player.ts'
 import { derive, GROWTH, LEVEL_MAX, needOf, SHEET, spentOf, STAT_MAX, type Build, type Power, type StatKey } from './growth.ts'
 import type { FoeBar } from './horde.ts'
-import { BONUS, ITEMS, SLOTS, type Inventory, type Place, type Slot } from './gear.ts'
+import { ARMORY, BONUS, itemOf, kindOf, SET_FX, SLOTS, WARDROBE, type Inventory, type Place, type SetId, type Slot } from './gear.ts'
 import type { Outfit } from './outfit.ts'
 import { finger, press } from './input.ts'
 import { SKILL_SVG, type SkillKey, type Weapon } from './weapons.ts'
@@ -98,9 +98,16 @@ export class Hud {
   /** เปิดแท็บอุปกรณ์อยู่ (กล้องอ้อมมาดูตัว) */
   get dressing() { return this.gearEl.classList.contains('on') && this.tab === 'gear' }
   private hero?: Player; private tip = $('#tip'); private drag?: { from: Place; id: string; x: number; y: number; ghost?: HTMLElement; over?: HTMLElement }
-  private icon(id: string) { const i = ITEMS[id]; return `<div class="it" data-id="${id}" style="--a:#${i.accent.toString(16).padStart(6, '0')}"><img src="${this.pics[id] ?? ''}" alt="${i.name}" draggable="false">${this.inv.plus[id] ? `<b>+${this.inv.plus[id]}</b>` : ''}</div>` }
+  private pic(id: string) { return this.pics[kindOf(id)] ?? '' }
+  private icon(id: string) { const i = itemOf(id); return `<div class="it" data-id="${id}" style="--a:#${i.accent.toString(16).padStart(6, '0')}"><img src="${this.pic(id)}" alt="${i.name}" draggable="false">${this.inv.plus[id] ? `<b>+${this.inv.plus[id]}</b>` : ''}</div>` }
+  /** แถบผลครบชุด: จุดบอกจำนวนชิ้น ผลปกติ และผลเมื่อถืออาวุธคู่ชุด */
+  private setBox(set: SetId) {
+    const f = SET_FX[set], n = this.inv.worns(set), p = this.inv.perk, on = p?.id === set, o = WARDROBE[set]
+    return `<div class="set${on ? ' on' : ''}" style="--s:#${o.accent.toString(16).padStart(6, '0')}"><b>${o.name} · ${f.name}</b><span>${[0, 1, 2].map(i => `<i${i < n ? ' class="on"' : ''}></i>`).join('')}</span><p${on && !p!.lv ? ' class="lit"' : ''}>${f.text(f.v[0])}</p><small${on && p!.lv ? ' class="lit"' : ''}>คู่กับ${ARMORY[f.arm].name}: <u>${f.v[0]} → ${f.v[1]}</u></small></div>`
+  }
+  private setNow() { const s = (Object.keys(WARDROBE) as SetId[]).map(id => [id, this.inv.worns(id)] as const).sort((a, b) => b[1] - a[1])[0]; return s[1] > 1 ? this.setBox(s[0]) : '' }
   private gearTab(h: Player) {
-    return `<div class="kit"><div class="doll">${SLOTS.map(s => { const id = this.inv.worn[s.key]; return `<div class="slot" data-slot="${s.key}"><small>${s.name}</small><div class="cell">${id ? this.icon(id) : ''}</div></div>` }).join('')}</div>
+    return `<div class="kit"><div class="doll" style="--n:${this.inv.slots.length}">${this.inv.slots.map(s => { const id = this.inv.worn[s.key]; return `<div class="slot" data-slot="${s.key}"><small>${s.name}</small><div class="cell">${id ? this.icon(id) : ''}</div></div>` }).join('')}</div>${this.setNow()}
       ${this.sheet(h.max, h.max, this.swings(h.max.atk, h.weapon))}
       <h3>กระเป๋า</h3><div class="bag">${this.inv.bag.map((id, i) => `<div class="cell" data-cell="${i}">${id ? this.icon(id) : ''}</div>`).join('')}</div></div>`
   }
@@ -108,7 +115,7 @@ export class Hud {
     const el = e?.closest<HTMLElement>('[data-slot],[data-cell]'); if (!el || !this.gearEl.contains(el)) return null
     return { el, p: el.dataset.slot ? { slot: el.dataset.slot as Slot } : { cell: +el.dataset.cell! } }
   }
-  private fits(from: Place, id: string, to: Place) { return 'slot' in to ? 'cell' in from && ITEMS[id].slot === to.slot : true }
+  private fits(from: Place, id: string, to: Place) { return 'slot' in to ? 'cell' in from && itemOf(id).slot === to.slot : true }
   private bindBag() {
     const g = this.gearEl
     g.addEventListener('pointerdown', e => { const q = this.placeOf(e.target as Element), id = q && this.inv.at(q.p); if (e.button || !q || !id) return; e.preventDefault(); this.drag = { from: q.p, id, x: e.clientX, y: e.clientY } })
@@ -117,7 +124,7 @@ export class Hud {
       if (!d.ghost) {
         if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < (e.pointerType === 'mouse' ? 5 : 10)) return
         const src = this.placeOf(document.elementFromPoint(d.x, d.y))?.el; d.ghost = document.createElement('div'); d.ghost.className = 'ghost'; d.ghost.innerHTML = this.icon(d.id); document.body.append(d.ghost); src?.querySelector('.it')?.classList.add('gone'); this.showTip(null)
-        for (const c of g.querySelectorAll<HTMLElement>('[data-slot]')) c.classList.toggle('can', 'cell' in d.from && c.dataset.slot === ITEMS[d.id].slot)
+        for (const c of g.querySelectorAll<HTMLElement>('[data-slot]')) c.classList.toggle('can', 'cell' in d.from && c.dataset.slot === itemOf(d.id).slot)
       }
       d.ghost.style.transform = `translate(${e.clientX}px,${e.clientY}px) translate(-50%,-50%)`
       const q = this.placeOf(document.elementFromPoint(e.clientX, e.clientY)), over = q && this.fits(d.from, d.id, q.p) ? q.el : undefined
@@ -125,7 +132,7 @@ export class Hud {
     })
     addEventListener('pointerup', e => {
       const d = this.drag; if (!d) return; this.endDrag(); if (!d.ghost) { if (e.pointerType !== 'mouse') { const q = this.placeOf(e.target as Element); if (q) this.showTip(d.id, q.p, q.el, true) } return }
-      const q = this.placeOf(document.elementFromPoint(e.clientX, e.clientY)), ok = q && this.inv.move(d.from, q.p); this.redraw(); if (!ok && q) this.nope('slot' in d.from ? d.from.slot : ITEMS[d.id].slot)
+      const q = this.placeOf(document.elementFromPoint(e.clientX, e.clientY)), ok = q && this.inv.move(d.from, q.p); this.redraw(); if (!ok && q) this.nope('slot' in d.from ? d.from.slot : itemOf(d.id).slot)
     })
     addEventListener('pointercancel', () => { if (this.drag) { this.endDrag(); this.redraw() } })
     const quick = (e: MouseEvent) => { const q = this.placeOf(e.target as Element); if (!q || !this.inv.at(q.p)) return; const ok = this.inv.quick(q.p); this.redraw(); if (!ok && 'slot' in q.p) this.nope(q.p.slot) }
@@ -143,14 +150,14 @@ export class Hud {
   private tipAt?: Place
   private showTip(id: string | null, at?: Place, el?: HTMLElement, tap = false) {
     const key = id && at ? id + JSON.stringify(at) : ''; if (key === this.tipKey) return; this.tipKey = key; this.tipAt = at; const t = this.tip; t.classList.toggle('on', !!key); if (!id || !at || !el) return
-    const it = ITEMS[id], worn = 'slot' in at, cur = worn ? null : this.inv.worn[it.slot] ? ITEMS[this.inv.worn[it.slot]!] : null, h = this.hero!, dif = (v: number, s: string) => worn || Math.abs(v) < 1e-6 ? '' : `<i class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '▲' : '▼'}${s}</i>`
-    const own = this.inv.bonusOf(id), had = cur ? this.inv.bonusOf(cur.id) : {}; let rows = ''
+    const it = itemOf(id), worn = 'slot' in at, curId = worn ? null : this.inv.worn[it.slot], cur = curId ? itemOf(curId) : null, h = this.hero!, dif = (v: number, s: string) => worn || Math.abs(v) < 1e-6 ? '' : `<i class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '▲' : '▼'}${s}</i>`
+    const own = this.inv.bonusOf(id), had = curId ? this.inv.bonusOf(curId) : {}; let rows = ''
     if (it.weapon) {
-      const w = it.weapon, c = cur?.weapon, base = (id: string, k: 'atk' | 'skill') => h.max[k] - (this.inv.bonusOf(this.inv.worn.weapon!)[k] ?? 0) + (this.inv.bonusOf(id)[k] ?? 0), atk = base(id, 'atk'), sum = (x: Weapon) => Math.round(x.combo.reduce((s, q) => s + q.dmg, 0) * base(x.id, 'atk') / x.combo.length), row = (n: string, v: string | number, d: number) => `<dt>${n}</dt><dd>${v}${c ? dif(d, `${+Math.abs(d).toFixed(1)}`) : ''}</dd>`
-      rows = row('ดาเมจเฉลี่ย', sum(w), c ? sum(w) - sum(c) : 0) + `<dt>คอมโบ</dt><dd>${w.combo.map(q => Math.round(q.dmg * atk)).join(' · ')}</dd>` + row('ระยะ', w.reach, c ? w.reach - c.reach : 0) + `<dt>สตามินาต่อฟัน</dt><dd>${w.stAttack}</dd>`
+      const w = it.weapon, c = cur?.weapon, base = (id: string, k: 'atk' | 'skill') => h.max[k] - (this.inv.bonusOf(this.inv.worn.weapon!)[k] ?? 0) + (this.inv.bonusOf(id)[k] ?? 0), atk = base(id, 'atk'), sum = (x: Weapon, id: string) => Math.round(x.combo.reduce((s, q) => s + q.dmg, 0) * base(id, 'atk') / x.combo.length), row = (n: string, v: string | number, d: number) => `<dt>${n}</dt><dd>${v}${c ? dif(d, `${+Math.abs(d).toFixed(1)}`) : ''}</dd>`
+      rows = row('ดาเมจเฉลี่ย', sum(w, id), c ? sum(w, id) - sum(c, curId!) : 0) + `<dt>คอมโบ</dt><dd>${w.combo.map(q => Math.round(q.dmg * atk)).join(' · ')}</dd>` + row('ระยะ', w.reach, c ? w.reach - c.reach : 0) + `<dt>สตามินาต่อฟัน</dt><dd>${w.stAttack}</dd>`
       const d = (n: number) => Math.round(n * base(id, 'skill')); rows = `<dl>${rows}</dl>` + (['q', 'e', 'r'] as SkillKey[]).map(k => { const s = w.skills[k]; return `<div class="skl"><kbd>${finger.on ? SKILL_SVG[s.icon] : k.toUpperCase()}</kbd><b>${s.name}</b><em>${+(s.cd * h.max.cool).toFixed(1)} วิ</em><small>${typeof s.text === 'string' ? s.text : s.text(d)}</small></div>` }).join('')
     } else rows = `<dl>${BONUS.filter(b => own[b.key] || had[b.key]).map(b => { const v = own[b.key] ?? 0, d = v - (had[b.key] ?? 0); return `<dt>${b.name}</dt><dd>${v ? b.fmt(v) : '–'}${dif(d, b.fmt(Math.abs(d)).slice(1))}</dd>` }).join('')}</dl>`
-    t.style.setProperty('--a', '#' + it.accent.toString(16).padStart(6, '0')); t.innerHTML = `<header><img src="${this.pics[id] ?? ''}" alt=""><div><small>${SLOTS.find(s => s.key === it.slot)!.name}${worn ? ' · สวมอยู่' : ''}</small><b>${this.inv.nameOf(id)}</b></div></header>${rows}${tap && !(worn && it.weapon) ? `<button>${worn ? 'ถอด' : 'สวมใส่'}</button>` : ''}`
+    t.style.setProperty('--a', '#' + it.accent.toString(16).padStart(6, '0')); t.innerHTML = `<header><img src="${this.pic(id)}" alt=""><div><small>${SLOTS.find(s => s.key === it.slot)!.name}${worn ? ' · สวมอยู่' : ''}</small><b>${this.inv.nameOf(id)}</b></div></header>${rows}${it.set ? this.setBox(it.set) : ''}${tap && !(worn && it.weapon) ? `<button>${worn ? 'ถอด' : 'สวมใส่'}</button>` : ''}`
     const r = el.getBoundingClientRect(), g = this.gearEl.getBoundingClientRect(); t.style.right = `${innerWidth - g.left + 12}px`; t.style.top = `${Math.max(12, Math.min(innerHeight - t.offsetHeight - 12, r.top - 20))}px`
   }
   // ---------- EXP และเลเวล ----------

@@ -13,7 +13,8 @@ import { BOSS, BOSS_NAME, KingSlime } from './boss.ts'
 import { Cinders, LEVEL_MAX, needOf, POINTS, soulOf, spentOf, type Build, type StatKey } from './growth.ts'
 import { Horde, RUINS } from './horde.ts'
 import { Hud, KEY_SVG } from './hud.ts'
-import { Inventory, type ArmId, type SetId } from './gear.ts'
+import { CHARMS, Inventory, ITEMS, itemOf, kindOf, type CharmId, type SetId } from './gear.ts'
+import { charmMesh } from './charms.ts'
 import { Menu, type Bout, type BoutId } from './menu.ts'
 import { DemonKing, KING } from './foe.ts'
 import { shootItems } from './thumbs.ts'
@@ -87,7 +88,7 @@ const save: { slimeDead?: boolean; weapon?: WeaponId; outfit?: OutfitId; outfits
   /** หมู่บ้านสายหมอก: มาถึงแล้ว จุดกองไฟแล้ว เจอปีศาจแล้ว ปราบแล้ว ตะเกียงที่จุด มินิบอสที่ล้ม ของที่เก็บแล้ว */
   fog?: { seen?: boolean; fire?: boolean; met?: boolean; clear?: boolean; lamps: LampId[]; minis: HauntId[]; loot: string[] }
   /** ของใช้ คริสตัลตีบวก ขวดยาที่ซื้อเพิ่ม ขั้นตีบวก ชิ้นที่ซื้อแยก */
-  kit?: Record<LootKind, number>; flask?: number; plus?: Record<string, number>; pieces?: string[] } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
+  kit?: Record<LootKind, number>; flask?: number; plus?: Record<string, number>; pieces?: string[]; /** ของทุกอันที่มี · เปิดช่องเครื่องรางแล้ว (เมืองท่า) */ own?: string[]; charms?: boolean } = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}')
 const writeSave = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save))
 // ป่ารุ่นใหม่ (มีปริศนาและชาวบ้าน): เซฟที่เคยผ่านป่าเก่าให้เริ่มป่าใหม่ เลเวล แต้ม และของทั้งหมดอยู่ครบ
 if (!lab && save.woods !== 2) { if (save.wood) { localStorage.setItem('hero3d-save-old', JSON.stringify(save)); for (const k of ['keys', 'door', 'king', 'pendant', 'wood'] as const) delete save[k] } save.woods = 2; if (save.story) writeSave() }
@@ -120,12 +121,16 @@ async function start() {
   const nextTown = signpost('หมู่บ้านสายหมอก'); nextTown.position.set(0, 0, -15.6); arena.root.add(nextTown)
   const hud = new Hud(BOSS_NAME), sfx = new Sfx()
   // ของสวมใส่กับกระเป๋า จำไว้ในเซฟ (เซฟเก่าเก็บเป็นชุดเดียวทั้งตัว)
-  const owned = new Set<SetId>(lab ? [...Object.keys(OUTFITS) as OutfitId[], 'royal'] : ['wanderer', ...(save.outfits ?? []).filter(id => id in OUTFITS)]), arms = new Set<ArmId>(lab ? ['slimeWhip', 'moonScythe', 'dawnblade'] : save.arms), pieces = new Set<string>(save.pieces), inv = new Inventory(owned, arms, pieces, save.plus ??= {}), old = save.outfit && owned.has(save.outfit) ? save.outfit : 'wanderer'
+  // own = รหัสของทุกอันที่มี · เซฟเก่าเก็บเป็นรายชื่อชุด อาวุธ และชิ้นที่ซื้อ จึงรวมมาเป็นรายอันครั้งเดียว
+  const owned = new Set<OutfitId>(['wanderer', ...(save.outfits ?? []).filter(id => id in OUTFITS)]), old = save.outfit && owned.has(save.outfit) ? save.outfit : 'wanderer'
+  const own = new Set<string>(lab ? Object.keys(ITEMS) : save.own ?? ['swordShield', 'greatsword', ...[...owned].flatMap(o => [`${o}.helm`, `${o}.armor`, `${o}.cape`]), ...save.arms ?? [], ...save.pieces ?? []]), inv = new Inventory(own, save.plus ??= {}, lab || !!save.charms)
+  /** จำของทั้งหมดลงเซฟ */
+  const keep = () => { save.own = [...inv.own]; save.bag = [...inv.bag]; writeSave() }
   inv.flask = save.flask ?? 0; hero.kit = kit; let buff = 0
   inv.load(save.worn ?? { weapon: save.weapon ?? 'swordShield', helm: `${old}.helm`, armor: `${old}.armor`, cape: `${old}.cape` }, save.bag); hud.inv = inv
   /** ให้ตัวละครตรงกับของที่สวมอยู่ */
   /** คิดค่าพลังใหม่จากสเตตัส ของที่สวม และยาพลัง */
-  const regrow = () => { hero.grow(save.build ?? {}, inv.bonus()); if (buff > 0) { hero.max.atk += BREW.power; hero.max.skill += BREW.power } }
+  const regrow = () => { hero.perk = inv.perk; hero.grow(save.build ?? {}, inv.bonus()); if (buff > 0) { hero.max.atk += BREW.power; hero.max.skill += BREW.power } }
   const dress = () => { hero.wear({ helm: inv.look('helm'), armor: inv.look('armor'), cape: inv.look('cape') }); if (hero.weapon !== inv.weapon) hero.setWeapon(inv.weapon); regrow() }
   let looks = ''
   inv.onChange = () => {
@@ -135,7 +140,7 @@ async function start() {
   }
   looks = JSON.stringify(inv.worn)
   /** ได้ชุดใหม่: ทั้งสามชิ้นลงกระเป๋า และขึ้นการ์ดชื่อชุด */
-  const giveOutfit = (id: OutfitId) => { if (owned.has(id)) return; owned.add(id); save.outfits = [...owned] as OutfitId[]; inv.sync(); inv.onChange(); hud.loot(OUTFITS[id]); sfx.play('victory') }
+  const giveOutfit = (id: OutfitId) => { if (owned.has(id)) return; owned.add(id); save.outfits = [...owned]; for (const k of ['helm', 'armor', 'cape']) if (!inv.has(`${id}.${k}`)) inv.add(`${id}.${k}`); keep(); inv.onChange(); hud.loot(OUTFITS[id]); sfx.play('victory') }
   /** จุดที่มีชุดให้เก็บในแต่ละฉาก */
   const finds: { zone: Zone; at: THREE.Vector3; r: number; id: OutfitId; text: string; when?: () => boolean; show?: (there: boolean, dt: number) => void }[] = [
     { zone: 'ruins', at: altar.at, r: 2, id: 'holy', text: 'แตะแสง', show: there => { altar.light.visible = there; altar.tick(t) } },
@@ -159,7 +164,9 @@ async function start() {
   // ฟันโดน: หยุดจังหวะสั้น ๆ กับกล้องสะเทือนนิด ให้รู้ว่าโดนจริง
   // สกิลโดน: หยุดนานกว่า แล้วสโลว์ต่ออีกครู่
   let hitstop = 0, slowmo = 0
+  let pulsing = false // ดาเมจจากผลครบชุด: ไม่หยุดจังหวะ ไม่นับเป็นการฟัน
   const onHit = (light = false) => {
+    if (pulsing) { cam.shake = Math.max(cam.shake, .12); return } hero.landed()
     if (light || hero.weapon.ward) { hitstop = Math.max(hitstop, light ? .03 : .045); cam.shake = Math.max(cam.shake, .2); return }
     const heavy = hero.state === 'bash' || hero.state === 'slam' || (hero.state === 'attack' && hero.swingDamage / hero.max.atk >= 80)
     hitstop = heavy ? .11 : .07; if (heavy) slowmo = .2; cam.shake = Math.max(cam.shake, heavy ? .4 : .18)
@@ -227,8 +234,8 @@ async function start() {
     })
     if (id === 'king' && bout === 'king') { demon!.fight(); sfx.play('roar', { pos: demon!.pos }); shakeCam(.6) }
   }
-  brood.onSlain = (at, exp) => { gainExp(Math.max(1, Math.round(exp * hero.max.find * Math.max(.05, 1 - .25 * Math.max(0, save.level! - WOOD_LEVEL))))); gainSoul(exp, at); cinders.release(at, exp > 10 ? 10 : 4, true) }
-  ghosts.onSlain = (at, exp) => { gainExp(Math.max(1, Math.round(exp * hero.max.find * Math.max(.05, 1 - .25 * Math.max(0, save.level! - MOOR_LEVEL))))); gainSoul(exp, at); cinders.release(at, exp > 20 ? 12 : 5, true); if (Math.random() < (exp > 20 ? .3 : .08)) drop(at, 'crystal', 1) }
+  brood.onSlain = (at, exp) => { gainExp(Math.max(1, Math.round(exp * hero.max.find * Math.max(.05, 1 - .25 * Math.max(0, save.level! - WOOD_LEVEL))))); gainSoul(exp, at); cinders.release(at, exp > 10 ? 10 : 4, true); spoil(at, 'slime', 'slimeHammer', exp > 10) }
+  ghosts.onSlain = (at, exp) => { gainExp(Math.max(1, Math.round(exp * hero.max.find * Math.max(.05, 1 - .25 * Math.max(0, save.level! - MOOR_LEVEL))))); gainSoul(exp, at); cinders.release(at, exp > 20 ? 12 : 5, true); if (Math.random() < (exp > 20 ? .3 : .08)) drop(at, 'crystal', 1); spoil(at, 'mist', 'moonScythe', exp > 20) }
   /** ระดับของทุ่ง */ const MOOR_LEVEL = 12, NAMES: Record<LootKind, string> = { crystal: 'คริสตัลตีบวก', bomb: 'ระเบิด', brew: 'ยาพลัง', stone: 'หินกลับกองไฟ' }
   /** ได้ของใช้หรือคริสตัล */
   const gainKit = (k: LootKind, n: number) => { kit[k] += n; writeSave(); hud.got('ได้ของ', `${NAMES[k]}${n > 1 ? ` ×${n}` : ''}`, `<span class="art"><img src="${hud.pics[k]}" alt=""></span>`); sfx.play('heal', { pitch: 1.3 }) }
@@ -238,6 +245,16 @@ async function start() {
   const fall = (at: THREE.Vector3, color: number, art: THREE.Object3D, got: () => void) => { const o = new THREE.Group(), halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color, transparent: true, opacity: .7, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.setScalar(2.2); o.add(art, halo); o.position.copy(at).setY(1); scene.add(o); falls.push({ o, t: 0, from: at.clone().setY(1), got }) }
   const shard = (color: THREE.ColorRepresentation) => { const g = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: 0xffc23a, metalness: 1, roughness: .25 }), ring = new THREE.Mesh(new THREE.TorusGeometry(.3, .07, 10, 24, 2.3), gold), gem = new THREE.Mesh(new THREE.OctahedronGeometry(.17), new THREE.MeshPhysicalMaterial({ color, roughness: .1, clearcoat: 1, emissive: color, emissiveIntensity: .7 })); ring.rotation.z = .42; ring.position.y = -.12; gem.position.y = .1; const spike = new THREE.Mesh(new THREE.ConeGeometry(.07, .24, 8), gold); spike.position.y = .32; g.add(ring, gem, spike); return g }
   const tickFalls = (dt: number) => { for (const f of [...falls]) { f.t += dt; const p = hero.root.position, k = THREE.MathUtils.clamp((f.t - 1.7) / .5, 0, 1); f.o.position.copy(f.from).setY(1 + 1.1 * Math.sin(Math.min(1, f.t / .8) * Math.PI / 2) + Math.sin(f.t * 3) * .08).lerp(p.clone().setY(p.y + 1), k * k); f.o.rotation.y += dt * (2 + k * 12); if (k >= 1) { f.o.removeFromParent(); falls.splice(falls.indexOf(f), 1); f.got() } } }
+  // ---------- ของสวมใส่ที่มอนทำตก: แต่ละพวกตกเฉพาะชุดและอาวุธของตัวเอง ----------
+  /** โอกาสได้ชิ้นชุด (สุ่มหมวก เกราะ ผ้าคลุม) และโอกาสได้อาวุธ ของตัวเล็กกับตัวใหญ่ */
+  const SPOIL = { small: { piece: .035, arm: .008 }, big: { piece: .12, arm: .035 } }
+  const spoil = (at: THREE.Vector3, set: SetId, arm: string, big: boolean) => { if (lab) return; const S = big ? SPOIL.big : SPOIL.small, r = Math.random(); if (r < S.arm) dropItem(at, arm); else if (r < S.arm + S.piece) dropItem(at, `${set}.${['helm', 'armor', 'cape'][Math.floor(Math.random() * 3)]}`) }
+  const dropItem = (at: THREE.Vector3, kind: string) => {
+    const c = document.createElement('canvas'), x = c.getContext('2d')!, img = new Image(), tex = new THREE.CanvasTexture(c), it = itemOf(kind); c.width = c.height = 128; tex.colorSpace = THREE.SRGBColorSpace
+    img.onload = () => { x.beginPath(); x.arc(64, 64, 60, 0, 7); x.save(); x.clip(); x.drawImage(img, 0, 0, 128, 128); x.restore(); x.lineWidth = 7; x.strokeStyle = '#' + it.accent.toString(16).padStart(6, '0'); x.stroke(); tex.needsUpdate = true }; img.src = hud.pics[kind]
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); s.scale.setScalar(.95); s.renderOrder = 2; sfx.play('crown', { pos: at, vol: .7, pitch: 1.4 }); skillFx.motes(at.clone().setY(.8), 24, it.accent, 4, .3, 1, 1.6)
+    fall(at, it.accent, s, () => { inv.add(kind); keep(); hud.got(it.weapon ? 'ได้อาวุธ' : 'ได้ชุดเกราะ', it.name, `<img src="${hud.pics[kind]}" alt="">`); sfx.play('heal', { pitch: 1.3 }) })
+  }
   const art = (k: string, svg: string) => `<span class="art ${k}">${svg}</span>`
   for (const k of knights) k.onDefeat = at => {
     if (lab) { fx.clear(); win(`ล้ม${k.name}ได้แล้ว`); return }
@@ -361,7 +378,7 @@ async function start() {
     sfx.play('holy'); skillFx.motes(p.clone().setY(.4), 60, 0xffc860, 3, .6, 1.3, 2.2); skillFx.pulse(p, 3, 0xffd070); skillFx.flash(p, 0xffc060, 11)
   }
   /** ได้ soul จากศัตรูที่ล้ม แยกจาก EXP ตายแล้วไม่หาย */
-  const gainSoul = (exp: number, at: THREE.Vector3) => { const n = soulOf(exp); hud.soul = save.soul = (save.soul ?? 0) + n; hud.reap(n, at); writeSave() }
+  const gainSoul = (exp: number, at: THREE.Vector3) => { const n = Math.round(soulOf(exp) * hero.max.soul); hud.soul = save.soul = (save.soul ?? 0) + n; hud.reap(n, at); writeSave() }
   hud.soul = save.soul ?? 0
   // แผนที่เปลี่ยนรูปได้: กอง EXP ที่ตกอยู่ในเซฟเก่าต้องอยู่ในที่ที่เดินถึง
   if (save.lost?.zone === 'forest') { const q = new THREE.Vector3(save.lost.x, 0, save.lost.z); for (let i = 0; i < 8; i++) collide(q, 1, forest.col); save.lost.x = q.x; save.lost.z = q.z }
@@ -380,7 +397,7 @@ async function start() {
   hero.targets = () => zone === 'arena' ? boss.targets() : zone === 'forest' ? [...knights.flatMap(k => k.targets()), ...brood.targets()] : zone === 'moor' ? [...haunts.flatMap(k => k.targets()), ...ghosts.targets()] : story?.on ? story.targets() : duel() ? [{ p: demon!.pos, r: demon!.r }] : city() ? horde.targets() : []
   /** ดาเมจเป็นวงของผู้เล่น ส่งให้ทุกอย่างในฉาก */
   const blast = (at: THREE.Vector3, r: number, dmg: number, force: number, once?: number) => { const key = once ?? ++slams + 1e6; if (zone === 'moor') { if (ghosts.smite(at, r, dmg, force, key) + haunts.reduce((n, k) => n + k.smite(at, r, dmg, key), 0)) onHit() } else if (zone === 'arena') { if (once === undefined) boss.playerSlam(at, r, dmg); else if (boss.smite(at, r, dmg, key)) onHit() } else if (zone === 'forest') { if (brood.smite(at, r, dmg, force, key) + knights.reduce((n, k) => n + k.smite(at, r, dmg, key), 0)) onHit() } else if (duel()) { if (demon!.smite(at, r, dmg, key)) onHit() } else if (story?.on) { if (story.smite(at, r, dmg, force, key)) onHit() } else if (city() && horde.smite(at, r, dmg, force, key)) onHit() }
-  hero.onBurst = blast
+  hero.onBurst = blast; hero.onPulse = (at, r, dmg) => { pulsing = true; blast(at, r, dmg, 5, ++slams + 3e6); pulsing = false }
   // R กระโดดฟาดพื้น: สั่นกล้องแรง ในลานบอสส่งดาเมจให้บอสและร่างแยก
   hero.onSlam = (at, r, dmg) => { cam.shake = Math.max(cam.shake, .75); hitstop = .06; blast(at, r, dmg, 7) }
   gear.blast = blast; gear.sfx = stage.sfx; gear.shake = shakeCam; hero.onMoon = dmg => gear.fly(hero.root.position, hero.facing, dmg); hero.onEcho = (at, dmg) => gear.echo(at, dmg)
@@ -395,10 +412,10 @@ async function start() {
   const shop = new Shop({ inv, sfx, pics: () => hud.pics, till: () => ({ soul: save.soul ?? 0, crystal: kit.crystal, flask: save.flask ?? 0, tools: kit }), closed: () => {}, buy: (id, soul, gems) => {
     hud.soul = save.soul = (save.soul ?? 0) - soul; kit.crystal -= gems
     if (gems) { inv.plus[id] = (inv.plus[id] ?? 0) + 1; dress() } else if (id === 'flask') { inv.flask = save.flask = (save.flask ?? 0) + 1; regrow(); hero.flasks++ } else if (id === 'bomb' || id === 'brew' || id === 'stone') kit[id]++
-    else if (id in WEAPONS) { arms.add(id as ArmId); save.arms = [...arms] as WeaponId[]; inv.sync(); save.bag = [...inv.bag] } else { pieces.add(id); save.pieces = [...pieces]; inv.sync(); save.bag = [...inv.bag] } writeSave()
-  } })
+    else { inv.add(id); keep() } writeSave()
+  }, sell: (id, soul) => { if (!inv.drop(id)) return; hud.soul = save.soul = (save.soul ?? 0) + soul; keep() } })
   boss.onDefeat = () => { if (lab) win(); else { // ราชาสไลม์ตัวจริง: ได้แส้ แล้วเจอจี้ในตัวมัน
-      save.king = true; arms.add('slimeWhip'); save.arms = [...arms] as WeaponId[]; inv.sync(); gainExp(Math.round(450 * hero.max.find)); gainSoul(450, boss.pos); cinders.release(boss.pos, 40, true)
+      save.king = true; if (!inv.has('slimeWhip')) inv.add('slimeWhip'); keep(); gainExp(Math.round(450 * hero.max.find)); gainSoul(450, boss.pos); cinders.release(boss.pos, 40, true)
       const w = hero.whip.handle.clone(true); w.traverse(x => { x.visible = true }); w.position.y = -.4; w.scale.setScalar(1.1); setTimeout(() => fall(boss.pos.clone(), 0xff9ad8, w, () => { hud.got('ได้อาวุธใหม่', WEAPONS.slimeWhip.name, `<img src="${hud.pics.slimeWhip}" alt="">`); sfx.play('victory'); vision = 4.6 }), 1800)
     }
     writeSave(); locked = false; hud.banner('ปราบราชาสไลม์ได้แล้ว', 'win'); setTimeout(() => sfx.play('victory'), 600) }
@@ -425,7 +442,7 @@ async function start() {
     story = new Story({
       scene, hero, hud, sfx, kingdom, setZone, omen: () => applyMood('siege'), shake: shakeCam, stage, horde,
       // ก่อนตาย = องครักษ์ผู้มีดาบเทพ · ฟื้นจากเถ้า = เหลือแค่ชุดพเนจรกับดาบโล่
-      power: v => { divine.clear(); if (v) { hero.wearSet(ROYAL); hero.setWeapon(DAWNBLADE); hero.grow({}) } else { hero.wearSet(OUTFITS.wanderer); hero.setWeapon(WEAPONS.swordShield); hero.grow(save.build ?? {}, inv.bonus()); hero.refill() } },
+      power: v => { divine.clear(); if (v) { hero.perk = null; hero.wearSet(ROYAL); hero.setWeapon(DAWNBLADE); hero.grow({}) } else { hero.wearSet(OUTFITS.wanderer); hero.setWeapon(WEAPONS.swordShield); hero.grow(save.build ?? {}, inv.bonus()); hero.refill() } },
       aimCam: yaw => { cam.yaw = yaw ?? hero.facing + Math.PI; cam.pitch = .4; cam.target.copy(hero.root.position).setY(1.1); cam.dist = 9.5; snapCam() },
       save: c => { save.story = c; writeSave() },
       // จบบทเปิดเรื่องด้วยชุดขาดกับดาบไหม้เสมอ อยากเปลี่ยนค่อยไปเปลี่ยนที่กองไฟ
@@ -439,7 +456,7 @@ async function start() {
     await hud.fade(false); busy = false
   }
 
-  hud.pics = shootItems(renderer, hero, ENV.camp, scene, lab, { crystal: [lootMesh('crystal'), 0x7ae8ff], bomb: [lootMesh('bomb'), 0xff8a3a], brew: [lootMesh('brew'), 0xc85aff], stone: [lootMesh('stone'), 0x7affb0], flask: [lootMesh('flask'), 0xff9a3a] }); hero.place(START, START_FACE); dress(); hero.refill()
+  hud.pics = shootItems(renderer, hero, ENV.camp, scene, lab, { crystal: [lootMesh('crystal'), 0x7ae8ff], bomb: [lootMesh('bomb'), 0xff8a3a], brew: [lootMesh('brew'), 0xc85aff], stone: [lootMesh('stone'), 0x7affb0], flask: [lootMesh('flask'), 0xff9a3a], ...(inv.charms ? Object.fromEntries((Object.keys(CHARMS) as CharmId[]).map(k => [`charm.${k}`, [charmMesh(k), CHARMS[k].accent]])) : {}) }); hero.place(START, START_FACE); dress(); hero.refill()
   const clock = new THREE.Clock(); let t = 0
   /** ถ่ายรูปบอสในฉากจริงไว้ทำการ์ดเลือก */
   const portrait = (id: BoutId) => {

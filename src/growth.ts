@@ -7,7 +7,7 @@ export type StatKey = 'vigor' | 'stamina' | 'power' | 'spirit' | 'flame'
 /** แต้มที่อัพแล้วของแต่ละค่า */
 export type Build = Partial<Record<StatKey, number>>
 /** ค่าที่ใช้จริงหลังคิดแต้ม · atk/skill = ตัวคูณดาเมจฟัน/สกิล, cool = ตัวคูณคูลดาวน์ */
-export interface Power { hp: number; st: number; atk: number; skill: number; cool: number; heal: number; flasks: number; /** สัดส่วนดาเมจที่กันได้ */ def: number; /** ตัวคูณ EXP ที่ได้ */ find: number }
+export interface Power { hp: number; st: number; atk: number; skill: number; cool: number; heal: number; flasks: number; /** สัดส่วนดาเมจที่กันได้ */ def: number; /** ตัวคูณ EXP ที่ได้ */ find: number; regen: number; dodge: number; soul: number; mend: number; last: number }
 
 /** อัพได้สูงสุดค่าละกี่แต้ม และแต้มที่เริ่มได้ผลครึ่งเดียว */
 export const STAT_MAX = 30, STAT_SOFT = 15
@@ -18,6 +18,7 @@ export const derive = (b: Build, g: Bonus = {}): Power => {
     hp: Math.round(100 + curve(n('vigor'), 8)) + (g.hp ?? 0), st: Math.round(100 + curve(n('stamina'), 5)) + (g.st ?? 0),
     atk: 1 + curve(n('power'), .05) + (g.atk ?? 0), skill: 1 + curve(n('spirit'), .06) + (g.skill ?? 0), cool: Math.max(.05, 1 - n('spirit') * .01 - (g.cool ?? 0)),
     heal: Math.round(45 + curve(n('flame'), 4)) + (g.heal ?? 0), flasks: 3 + Math.min(4, Math.floor(n('flame') / 5)) + (g.flask ?? 0), def: g.def ?? 0, find: 1 + (g.find ?? 0),
+    regen: 1 + (g.regen ?? 0), dodge: g.dodge ?? 0, soul: 1 + (g.soul ?? 0), mend: g.mend ?? 0, last: g.last ?? 0,
   }
 }
 /** แถวในหน้าอัพเลเวล · gives = ค่าที่เพิ่มเมื่ออัพ */

@@ -1,10 +1,10 @@
 // อาวุธและสกิล: สกิล Q E R ผูกกับอาวุธที่สวมอยู่ เปลี่ยนอาวุธ = เปลี่ยนท่าฟันและชุดสกิล
 export type SkillKey = 'q' | 'e' | 'r'
-export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri' | 'scythe' | 'crescent' | 'moon' | 'moonfall'
+export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri' | 'scythe' | 'crescent' | 'moon' | 'moonfall' | 'hammer' | 'slap' | 'ripple' | 'bounce'
 export interface Skill { name: string; cd: number; /** d = คิดดาเมจตามสเตตัส */ text: string | ((d: (n: number) => number) => string); icon: SkillIcon }
 /** ท่าฟัน: ช่วงดาบโดน (hits เป็นสัดส่วนของคลิป วัดจากความเร็วปลายดาบจริง) จบท่าที่ end */
 export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number; /** ความเร็วเฉพาะท่า */ rate?: number; /** คลื่นดาบ: มุมเอียง หรือ 'ground' = คลื่นไถพื้น */ wave?: number | 'ground' }
-export type WeaponId = 'swordShield' | 'greatsword' | 'slimeWhip' | 'moonScythe'
+export type WeaponId = 'swordShield' | 'greatsword' | 'slimeWhip' | 'moonScythe' | 'slimeHammer'
 export interface Weapon {
   id: WeaponId | 'dawnblade'; name: string; text: string; icon: SkillIcon
   /** ชิ้นส่วนในโมเดลอัศวินที่โชว์ (ที่เหลือซ่อน) */
@@ -17,7 +17,7 @@ export interface Weapon {
   rare?: boolean
 }
 /** ชิ้นส่วนอาวุธทั้งหมดในโมเดล */
-export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade', 'SlimeWhip', 'MoonScythe']
+export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade', 'SlimeWhip', 'MoonScythe', 'SlimeHammer']
 
 /** ค่าตัวเลขของสกิลดาบโล่ */
 export const SWORD_SHIELD = {
@@ -44,6 +44,12 @@ export const MOON = {
   flyDmg: 45, flyRange: 9, flyAt: .24,
   spin: { clip: 'X_Spin', hits: [[.21, .43], [.45, .69]], end: .88, pitch: .9, dmg: 38, reach: 3.8, arc: Math.PI } as Swing, pullRange: 7,
   slamDmg: 120, slamR: 4.2, slamWind: .2, slamTime: 1, slamHeight: 4.6, echoDmg: 45, echoR: 6,
+}
+/** ค่าตัวเลขของค้อนวุ้น */
+export const HAMMER = {
+  slapDmg: 55, slapR: 2.9, slapAt: .3, slapForce: 15,
+  rippleDmg: 36, rippleR: 1.7, rippleStep: 1.8, rippleAt: [.44, .58, .72, .86],
+  bounceDmg: 52, bounceR: 3.1, bounceWind: .2, bounceTime: .8, bounceHeight: 3.4, bounceMore: 2,
 }
 /** ค่าตัวเลขของดาบรุ่งอรุณ */
 export const DAWN = {
@@ -123,6 +129,20 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       r: { name: 'จันทร์ร่วง', cd: 18, icon: 'moonfall', text: d => `กระโดดฟาดพื้น ดาเมจ ${d(MOON.slamDmg)} แล้วมีวงแสงระเบิดซ้ำกว้างกว่าเดิมอีก ${d(MOON.echoDmg)} ลอยอยู่ไม่โดนดาเมจ` },
     },
   },
+  slimeHammer: {
+    id: 'slimeHammer', name: 'ค้อนวุ้น', text: 'ค้อนหัววุ้นของสไลม์ในป่า หนักและเด้ง ตบศัตรูกระเด็นเป็นกลุ่ม', icon: 'hammer', rare: true,
+    show: ['SlimeHammer'], speed: 1.1, reach: 2.7, stAttack: 21, idle: '2H_Melee_Idle',
+    combo: [
+      { clip: 'X_Cut1', hits: [[.2, .52]], end: .74, pitch: .75, dmg: 40, arc: 1.8 },
+      { clip: 'X_Cut2', hits: [[.18, .5]], end: .74, pitch: .85, dmg: 40, arc: 1.8 },
+      { clip: 'X_Heavy', hits: [[.4, .56]], end: .78, pitch: .6, dmg: 72, arc: 1.5, rate: 1.3 },
+    ],
+    skills: {
+      q: { name: 'ตบกระดอน', cd: 6, icon: 'slap', text: d => `เหวี่ยงค้อนตบด้านหน้า ดาเมจ ${d(HAMMER.slapDmg)} ตัวเล็กกระเด็นไปไกล` },
+      e: { name: 'พื้นกระเพื่อม', cd: 9, icon: 'ripple', text: d => `ทุบพื้นให้คลื่นวุ้นวิ่งไปข้างหน้า ${HAMMER.rippleAt.length} ลูก ลูกละ ${d(HAMMER.rippleDmg)}` },
+      r: { name: 'เด้งสามตลบ', cd: 18, icon: 'bounce', text: d => `ขี่ค้อนกระโดดทุบต่อกัน ${HAMMER.bounceMore + 1} ครั้ง ครั้งละ ${d(HAMMER.bounceDmg)} ตามเป้าที่ใกล้ที่สุด ลอยอยู่ไม่โดนดาเมจ` },
+    },
+  },
 }
 
 /** ไอคอนสกิลและอาวุธแบบ SVG */
@@ -145,5 +165,9 @@ export const SKILL_SVG: Record<SkillIcon, string> = {
   crescent: '<svg viewBox="0 0 32 32"><path d="M23 4a12 12 0 1 0 5 17A11 11 0 0 1 23 4z" fill="currentColor"/><path d="M25 9l5 1M27 14h4" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" opacity=".7"/></svg>',
   moon: '<svg viewBox="0 0 32 32"><path d="M19 9a8 8 0 1 0 4 11 7 7 0 0 1-4-11z" fill="currentColor"/><path d="M4 11A13 13 0 0 1 20 3.500M28 21a13 13 0 0 1-16 7.500" stroke="currentColor" stroke-width="2.600" fill="none" stroke-linecap="round"/></svg>',
   moonfall: '<svg viewBox="0 0 32 32"><path d="M20 2a9 9 0 1 0 4 13 8 8 0 0 1-4-13z" fill="currentColor"/><path d="M3 27q6.500-5 13 0t13 0M9 22l-3-2M24 22l3-2" stroke="currentColor" stroke-width="2.400" fill="none" stroke-linecap="round"/></svg>',
+  hammer: '<svg viewBox="0 0 32 32"><path d="M17 15 5 28" stroke="currentColor" stroke-width="3.400" stroke-linecap="round"/><path d="M13 7c4-6 12-5 15 1s0 12-5 13-7-3-9-6-3-5-1-8z" fill="currentColor"/></svg>',
+  slap: '<svg viewBox="0 0 32 32"><circle cx="11" cy="17" r="8" fill="currentColor"/><path d="M22 8l6-4M23 16h7M22 24l6 4" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/></svg>',
+  ripple: '<svg viewBox="0 0 32 32"><path d="M3 26q3-9 6 0M10 26q4-15 8 0M19 26q5-23 10 0z" stroke="currentColor" stroke-width="2.600" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bounce: '<svg viewBox="0 0 32 32"><path d="M2 27Q5 10 10 27 14 6 19 27" stroke="currentColor" stroke-width="2.400" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3.500"/><circle cx="24" cy="11" r="6.500" fill="currentColor"/><path d="M17 29h13" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg>',
   greatsword: '<svg viewBox="0 0 32 32"><path d="M26 2 11 21" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/><path d="M6 17l9 9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M9 24l-5 5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>',
 }

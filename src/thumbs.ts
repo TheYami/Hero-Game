@@ -22,7 +22,7 @@ export function shootItems(renderer: THREE.WebGLRenderer, hero: Player, env: THR
     shoot(`${o.id}.helm`, parts.helm, new THREE.Vector3(.55, .22, 1), 1.12); shoot(`${o.id}.armor`, parts.armor, new THREE.Vector3(.45, .12, 1), 1.15); shoot(`${o.id}.cape`, [hero.cape.mesh], new THREE.Vector3(-.5, .12, -1), 1.1)
   }
   for (const it of Object.values(ITEMS)) if (it.weapon && (all || it.id !== 'dawnblade')) {
-    hero.wearSet(it.id === 'greatsword' ? OUTFITS.holy : OUTFITS.wanderer); const g = new THREE.Group(), list: THREE.Object3D[] = []
+    hero.wearSet(it.id === 'greatsword' ? OUTFITS.holy : it.id === 'slimeHammer' ? OUTFITS.slime : OUTFITS.wanderer); const g = new THREE.Group(), list: THREE.Object3D[] = []
     it.weapon.show.forEach((n, i) => { const m = hero.root.getObjectByName(n)!.clone(true); m.traverse(x => { x.visible = true }); m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.setScalar(1); const h = new THREE.Group(); h.add(m); if (i) h.position.set(.28, .42, -.3); else { h.rotation.z = n === 'SlimeWhip' ? -.3 : -.72 } g.add(h) })
     sc.add(g); g.traverse(m => { if ((m as THREE.Mesh).isMesh) list.push(m) }); shoot(it.id, list, new THREE.Vector3(.12, .08, 1), 1.02); g.removeFromParent()
   }
