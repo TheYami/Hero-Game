@@ -3,7 +3,7 @@ import type { Colliders } from './island.ts'
 import { gate } from './input.ts'
 
 export interface Chart { image: HTMLCanvasElement; /** ครึ่งความกว้างของแมพ (เมตร) */ R: number }
-export interface Spot { x: number; z: number; icon: 'camp' | 'fire' | 'ice' | 'shock' | 'door' | 'exit' | 'folk' | 'cage' | 'orb' | 'torch' | 'lit' | 'board' | 'foe' | 'lost'; /** อยู่นอกวงก็ยังเห็นที่ขอบ */ far?: boolean; dim?: boolean }
+export interface Spot { x: number; z: number; icon: 'camp' | 'fire' | 'ice' | 'shock' | 'door' | 'exit' | 'folk' | 'cage' | 'orb' | 'torch' | 'lit' | 'foe' | 'lost'; /** อยู่นอกวงก็ยังเห็นที่ขอบ */ far?: boolean; dim?: boolean }
 const ELEM = { fire: '#ff6a3a', ice: '#6ad8ff', shock: '#ffd93a' } as const
 
 /** แผนที่จากตัวชนของฉาก ใช้กับฉากที่ไม่ได้วาดแผนที่เอง */
@@ -32,7 +32,6 @@ export class MiniMap {
     else if (s.icon === 'orb') dot(5.5, '#ffd93a')
     else if (s.icon === 'torch') dot(6, '#6a5a66')
     else if (s.icon === 'lit') { dot(8, '#ff8a2a'); drop(4, 6, '#fff0b0') }
-    else if (s.icon === 'board') { c.fillStyle = '#bff0ff'; c.beginPath(); c.rect(-6, -6, 12, 12); c.fill(); c.stroke() }
     else if (s.icon === 'lost') { c.rotate(Math.PI / 4); c.fillStyle = '#ffb03a'; c.beginPath(); c.rect(-5, -5, 10, 10); c.fill(); c.stroke() }
     else { c.lineWidth = 1; dot(2.6, '#ff4a5a') }
     c.restore()

@@ -1,7 +1,7 @@
 // แถบเลือด สตามินา ยา แถบบอส ป้ายข้อความ จอมืด และเป้าล็อก
 import type * as THREE from 'three'
 import type { Player } from './player.ts'
-import { derive, GROWTH, LEVEL_MAX, needOf, spentOf, STAT_MAX, type Build, type StatKey } from './growth.ts'
+import { derive, GROWTH, LEVEL_MAX, needOf, SHEET, spentOf, STAT_MAX, type Build, type Power, type StatKey } from './growth.ts'
 import type { FoeBar } from './horde.ts'
 import { BONUS, ITEMS, SLOTS, type Inventory, type Place, type Slot } from './gear.ts'
 import type { Outfit } from './outfit.ts'
@@ -66,24 +66,25 @@ export class Hud {
   /** ห้องทดสอบ: ตั้งสเตตัสเท่าไรก็ได้ มีผลทันที */
   onSet?: (b: Build) => void
   private put(k: StatKey, n: number) { this.onSet!({ ...this.build, [k]: Math.max(0, Math.min(9999, Math.round(n) || 0)) }) }
+  /** ตารางค่าพลังแบบ ค่าเดิม + ที่เพิ่มมา · then = ค่าหลังยืนยันแต้มที่เลือกไว้ */
+  private sheet(now: Power, then = now, more = '') {
+    const zero = derive({}); return `<dl class="sheet">${SHEET.map(([n, f]) => { const b = f(zero), v = f(then); return `<dt>${n}</dt><dd${v !== f(now) ? ' class="new"' : ''}>${b}<i>+ ${v - b}</i></dd>` }).join('')}${more}</dl>`
+  }
+  private swings(k: number, w: Weapon) { return `<dt>ดาเมจฟัน</dt><dd class="wide">${w.combo.map(c => Math.round(c.dmg * k)).join(' · ')}</dd>` }
   private freeTab(h: Player) {
-    const now = h.max, w = h.weapon
-    return `${GROWTH.map(g => `<div class="gr free" style="--c:${g.color}"><b>${g.name}</b><em>${g.show.map(([t, f]) => `${t} ${f(now)}`).join(' · ')}</em>
+    return `${GROWTH.map(g => `<div class="gr free" style="--c:${g.color}"><b>${g.name}</b><em>${g.gives}</em>
         ${[-10, -1].map(n => `<button data-add="${g.key}:${n}">−${-n}</button>`).join('')}<input type="number" min="0" max="9999" data-k="${g.key}" aria-label="${g.name}" value="${this.build[g.key] ?? 0}">${[1, 10, 100].map(n => `<button data-add="${g.key}:${n}">+${n}</button>`).join('')}</div>`).join('')}
-      <button class="wipe"${spentOf(this.build) ? '' : ' disabled'}>ล้างเป็น 0</button>
-      <dl class="one"><dt>${w.name}</dt><dd>${w.combo.map(c => Math.round(c.dmg * now.atk)).join(' · ')}</dd></dl>`
+      <button class="wipe"${spentOf(this.build) ? '' : ' disabled'}>ล้างเป็น 0</button>${this.sheet(h.max, h.max, this.swings(h.max.atk, h.weapon))}`
   }
   private levelTab(h: Player) {
     if (this.onSet) return this.freeTab(h)
-    const n = spentOf(this.plan), left = this.points - n, next = needOf(this.level), top = this.level >= LEVEL_MAX, sum: Build = {}, w = h.weapon
+    const n = spentOf(this.plan), left = this.points - n, next = needOf(this.level), top = this.level >= LEVEL_MAX, sum: Build = {}
     for (const g of GROWTH) sum[g.key] = (this.build[g.key] ?? 0) + (this.plan[g.key] ?? 0)
-    const gear = this.inv.bonus(), now = derive(this.build, gear), then = derive(sum, gear), to = (a: string | number, b: string | number) => a === b ? `${a}` : `${a} <u>${b}</u>`, dmg = (k: number) => w.combo.map(c => Math.round(c.dmg * k)).join(' · ')
+    const gear = this.inv.bonus(), now = derive(this.build, gear), then = derive(sum, gear)
     return `<div class="lv"><div><small>เลเวล</small><b>${this.level}</b></div><div class="xp"><small>EXP</small><b>${top ? 'สูงสุด' : `${this.exp} / ${next}`}</b><i style="--p:${top ? 100 : this.exp / next * 100}%"></i></div><div class="${left ? 'pts' : ''}"><small>แต้มเหลือ</small><b>${left}</b></div></div>
-      ${GROWTH.map(g => { const v = sum[g.key]!, add = this.plan[g.key] ?? 0; return `<div class="gr" style="--c:${g.color}"><b>${g.name}</b><em>${g.show.map(([t, f]) => `${t} ${to(f(now), f(then))}`).join(' · ')}</em>
-        <button data-dn="${g.key}" aria-label="ลด${g.name}"${add ? '' : ' disabled'}>−</button><strong class="${add ? 'up' : ''}">${v}</strong><button data-up="${g.key}" aria-label="เพิ่ม${g.name}"${left > 0 && v < STAT_MAX ? '' : ' disabled'}>+</button>
-        <i><s style="width:${(v - add) / STAT_MAX * 100}%"></s><s class="new" style="width:${add / STAT_MAX * 100}%"></s></i></div>` }).join('')}
-      <button class="ok"${n ? '' : ' disabled'}>ยืนยัน</button>
-      <dl class="one"><dt>${w.name}</dt><dd>${to(dmg(now.atk), dmg(then.atk))}</dd></dl>`
+      <div class="ro"><div>${GROWTH.map(g => { const v = sum[g.key]!, add = this.plan[g.key] ?? 0; return `<div class="gr" style="--c:${g.color}"><b>${g.name}</b><em>${g.gives}</em>
+        <button data-dn="${g.key}" aria-label="ลด${g.name}"${add ? '' : ' disabled'}>−</button><strong class="${add ? 'up' : ''}">${v}</strong><button data-up="${g.key}" aria-label="เพิ่ม${g.name}"${left > 0 && v < STAT_MAX ? '' : ' disabled'}>+</button></div>` }).join('')}</div>${this.sheet(now, then, this.swings(then.atk, h.weapon))}</div>
+      <button class="ok"${n ? '' : ' disabled'}>ยืนยัน</button>`
   }
   // ---------- ช่องสวมใส่และกระเป๋า ----------
   inv!: Inventory; /** รูปไอคอนของแต่ละชิ้น */ pics: Record<string, string> = {}
@@ -92,10 +93,8 @@ export class Hud {
   private hero?: Player; private tip = $('#tip'); private drag?: { from: Place; id: string; x: number; y: number; ghost?: HTMLElement; over?: HTMLElement }
   private icon(id: string) { const i = ITEMS[id]; return `<div class="it" data-id="${id}" style="--a:#${i.accent.toString(16).padStart(6, '0')}"><img src="${this.pics[id] ?? ''}" alt="${i.name}" draggable="false"></div>` }
   private gearTab(h: Player) {
-    const p = h.max, w = h.weapon, pc = (v: number) => `${Math.round(v * 100)}%`
-    const stats: [string, string | number][] = [['เลือด', p.hp], ['สตามินา', p.st], ['ป้องกัน', pc(p.def)], ['ยาฟื้น', p.heal], ['ดาเมจฟัน', pc(p.atk)], ['ดาเมจสกิล', pc(p.skill)], ['คูลดาวน์', pc(p.cool)], ['EXP ที่ได้', pc(p.find)]]
     return `<div class="kit"><div class="doll">${SLOTS.map(s => { const id = this.inv.worn[s.key]; return `<div class="slot" data-slot="${s.key}"><small>${s.name}</small><div class="cell">${id ? this.icon(id) : ''}</div></div>` }).join('')}</div>
-      <dl class="sum">${stats.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}<dt>ฟัน</dt><dd class="wide">${w.combo.map(c => Math.round(c.dmg * p.atk)).join(' · ')}</dd></dl>
+      ${this.sheet(h.max, h.max, this.swings(h.max.atk, h.weapon))}
       <h3>กระเป๋า</h3><div class="bag">${this.inv.bag.map((id, i) => `<div class="cell" data-cell="${i}">${id ? this.icon(id) : ''}</div>`).join('')}</div></div>`
   }
   private placeOf(e: Element | null): { p: Place; el: HTMLElement } | null {

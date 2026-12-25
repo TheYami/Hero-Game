@@ -1,6 +1,6 @@
 // ผนึกสามธาตุของป่าสไลม์ แก้ได้แล้วอัศวินของธาตุนั้นถึงจะโผล่ขึ้นมา
 //   เพลิง: ถือไฟจากกลางลานไปจุดกระถางสามใบในป่า ก่อนไฟในมือดับ
-//   น้ำแข็ง: ดันก้อนน้ำแข็งให้ไถลไปหยุดบนแท่นให้ครบ (ลานฝึกหนึ่งกระดาน ลานจริงหนึ่งกระดาน)
+//   น้ำแข็ง: ดันก้อนน้ำแข็งให้ไถลไปหยุดบนแท่นให้ครบ
 //   อัสนี: หาหัวเสาที่หายไปมาใส่ แล้วหมุนเสาให้สายฟ้าวิ่งผ่านครบทุกต้นก่อนถึงแก่น
 import * as THREE from 'three'
 import { ELEMENTS, type Element } from './boss.ts'
@@ -13,16 +13,14 @@ import type { Player } from './player.ts'
 
 export interface Ask { id: string; text: string; act: () => void }
 /** จุดบนมินิแมพ */
-export interface Pin { x: number; z: number; kind: Element | 'orb' | 'torch' | 'lit' | 'board' }
+export interface Pin { x: number; z: number; kind: Element | 'orb' | 'torch' | 'lit' }
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), F = '<kbd>F</kbd>'
 const WALK: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]] // ทิศ 0..3 หมุนทีละ 90 องศา
 
 // ---------- กระดานน้ำแข็ง ----------
 interface Plan { n: number; rocks: [number, number][]; blocks: [number, number][]; plates: [number, number][] }
-const PLANS: Plan[] = [
-  { n: 5, rocks: [[3, 2], [1, 1], [1, 3], [0, 3]], blocks: [[3, 3]], plates: [[2, 2]] },
-  { n: 7, rocks: [[0, 5], [3, 3], [1, 5], [2, 5], [2, 0], [4, 0], [0, 4]], blocks: [[1, 2], [5, 2]], plates: [[2, 3], [2, 2]] },
-]
+const PLAN: Plan =
+  { n: 7, rocks: [[0, 5], [3, 3], [1, 5], [2, 5], [2, 0], [4, 0], [0, 4]], blocks: [[1, 2], [5, 2]], plates: [[2, 3], [2, 2]] }
 const CELL = 1.8
 interface Block { m: THREE.Object3D; c: [number, number]; to: THREE.Vector3; v: number; col: [number, number, number, number] }
 class Board {
@@ -84,12 +82,12 @@ const arcMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: f
 export class Riddles {
   root = new THREE.Group(); done = new Set<Element>(); /** ไฟในมือเหลืออีกกี่วินาที */ torch = 0; readonly burn = 9.5; orbs = new Set<string>(); placed = new Set<string>()
   onSolve: (k: Element) => void = () => {}; onChange: () => void = () => {}
-  private boards: Board[]; private poles: Pole[] = []; private storm = new THREE.Group(); private pyre = new THREE.Group(); private arcs: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = []; private gems: THREE.MeshStandardMaterial[] = []; private bowls: { at: THREE.Vector3; flame: Flame; left: number }[] = []; private hand: Flame; private src: { at: THREE.Vector3; flame: Flame }
-  private loose = new Map<string, THREE.Group>(); private cages = {} as Record<Element, THREE.Group>; private cageCol = {} as Record<Element, [number, number, number]>; private stormCol: [number, number, number][] = []; private srcCol: [number, number, number]; private burst = {} as Partial<Record<Element, number>>; private t = 0; private sinks: { o: THREE.Object3D; t: number }[] = []; private hp = 0; private dot = softDot(); /** ด่านฝึกน้ำแข็งผ่านแล้ว */ warm = false
+  private board: Board; private poles: Pole[] = []; private storm = new THREE.Group(); private pyre = new THREE.Group(); private arcs: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = []; private gems: THREE.MeshStandardMaterial[] = []; private bowls: { at: THREE.Vector3; flame: Flame; left: number }[] = []; private hand: Flame; private src: { at: THREE.Vector3; flame: Flame }
+  private loose = new Map<string, THREE.Group>(); private cages = {} as Record<Element, THREE.Group>; private cageCol = {} as Record<Element, [number, number, number]>; private stormCol: [number, number, number][] = []; private srcCol: [number, number, number]; private burst = {} as Partial<Record<Element, number>>; private t = 0; private sinks: { o: THREE.Object3D; t: number }[] = []; private hp = 0; private dot = softDot();
   constructor(private hero: Player, private col: Colliders, private stage: Stage) {
     const stone = new THREE.MeshStandardMaterial({ color: 0x59505e, roughness: .9, flatShading: true }), gold = new THREE.MeshStandardMaterial({ color: 0xffc23a, metalness: 1, roughness: .28 }), add = (p: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, y = 0, x = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o }
     // น้ำแข็ง
-    const B = BARE.map(([x, z], i) => new Board(PLANS[i], { x, z }, col, stage, () => { if (i) { this.solve('ice'); return } this.warm = true; this.boards[0].finish(); this.stage.sfx('holy', V(x, 1, z), .8, 1.3); this.onChange() })); this.boards = B; for (const b of B) this.root.add(b.root)
+    this.board = new Board(PLAN, LAIR.ice, col, stage, () => this.solve('ice')); this.root.add(this.board.root)
     // เพลิง
     const bowl = (at: THREE.Vector3, big = 1) => { const g = new THREE.Group(); g.position.copy(at); g.scale.setScalar(big); add(g, new THREE.CylinderGeometry(.3, .5, .75, 8), stone, .37); add(g, new THREE.CylinderGeometry(.2, .3, .3, 8), stone, .85); add(g, new THREE.CylinderGeometry(.62, .34, .34, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0x3a2c30, metalness: .7, roughness: .5, side: THREE.DoubleSide }), 1.12); add(g, new THREE.CylinderGeometry(.55, .5, .06, 12), new THREE.MeshStandardMaterial({ color: 0x1c1214, roughness: 1 }), 1.16); const r = add(g, new THREE.TorusGeometry(.62, .05, 8, 24), gold, 1.29); r.rotation.x = Math.PI / 2; const flame = this.flame(110, .26, 1.35, .8); flame.group.position.y = 1.15; g.add(flame.group); return { g, flame } }
     const L = LAIR.fire, S = bowl(V(L.x, 0, L.z), 1.35); this.pyre.add(S.g); this.root.add(this.pyre); this.src = { at: S.g.position, flame: S.flame }; this.srcCol = [L.x, L.z, .85]; col.circles.push(this.srcCol)
@@ -113,8 +111,8 @@ export class Riddles {
   private flame(n: number, r: number, h: number, size: number) { const f = new Flame({ n, r, h, size, light: 0, dist: 1, sparks: true }, this.dot); f.light.removeFromParent(); return f }
   private cut(c: unknown) { this.col.circles = this.col.circles.filter(x => x !== c) }
   /** สถานะจากเซฟ */
-  load(solved: Element[], orbs: string[], placed: string[], warm: boolean) {
-    for (const k of solved) if (!this.done.has(k)) { this.done.add(k); this.clear(k, true) } for (const o of orbs) { this.orbs.add(o); this.loose.get(o)!.visible = false } for (const o of placed) this.placed.add(o); if (warm && !this.boards[0].done) { this.warm = true; this.boards[0].finish(true) }
+  load(solved: Element[], orbs: string[], placed: string[]) {
+    for (const k of solved) if (!this.done.has(k)) { this.done.add(k); this.clear(k, true) } for (const o of orbs) { this.orbs.add(o); this.loose.get(o)!.visible = false } for (const o of placed) this.placed.add(o);
   }
   /** อัศวินธาตุนี้ถูกปราบแล้ว: ก้อนเมือกแตก */
   free(k: Element, now = false) { this.cut(this.cageCol[k]); if (now) { this.cages[k].visible = false; return } this.burst[k] = .001 }
@@ -122,7 +120,7 @@ export class Riddles {
   private clear(k: Element, now = false) {
     if (k === 'fire') { this.cut(this.srcCol); if (now) this.pyre.visible = false; else this.sinks.push({ o: this.pyre, t: 0 }); for (const b of this.bowls) { b.left = 1e9; b.flame.group.visible = true } this.torch = 0 }
     else if (k === 'shock') { for (const c of this.stormCol) this.cut(c); if (now) this.storm.visible = false; else this.sinks.push({ o: this.storm, t: 0 }) }
-    else for (const b of this.boards) if (!b.done) b.finish(now)
+    else if (!this.board.done) this.board.finish(now)
   }
   /** ห้องทดสอบ: ไม่มีปริศนา ลานโล่งพร้อมสู้ */
   bare() { for (const k of KINDS) { this.done.add(k); this.clear(k, true); this.free(k, true) } for (const w of this.loose.values()) w.visible = false }
@@ -134,7 +132,7 @@ export class Riddles {
       if (cold && this.torch > 0) return { id: 'light', text: `${F}จุดไฟ`, act: () => { cold.left = 45; this.torch = 0; this.stage.sfx('dash', cold.at, .7, .7); this.stage.sfx('crackle', cold.at, 1); skillFx.motes(cold.at.clone().setY(1.5), 24, 0xff8a30, 2.4, .5, .9, 1.6); skillFx.flash(cold.at.clone().setY(1.6), 0xff9040, 9); if (this.bowls.every(b => b.left > 0)) this.solve('fire') } }
       if (lit && this.torch < this.burn - 1) return { id: 'take', text: `${F}ถือไฟ`, act: () => { this.torch = this.burn; this.hp = this.hero.hp; this.stage.sfx('dash', p, .5, 1.3) } }
     }
-    if (!this.done.has('ice')) for (const b of this.boards) { const a = b.ask(p); if (a) return a }
+    if (!this.done.has('ice')) { const a = this.board.ask(p); if (a) return a }
     if (!this.done.has('shock')) {
       for (const o of ORBS) if (!this.orbs.has(o.id) && by(o, 1.8)) return { id: 'orb' + o.id, text: `${F}หยิบหัวเสา`, act: () => { this.orbs.add(o.id); this.loose.get(o.id)!.visible = false; this.stage.sfx('zap', p, .8, 1.3); this.stage.sfx('crown', p, .8); skillFx.motes(V(o.x, .9, o.z), 26, 0xffd84a, 2.4, .5, .9, 1.4); this.onChange() } }
       for (const [i, q] of this.poles.entries()) if (by(q.at, 1.7)) {
@@ -145,7 +143,7 @@ export class Riddles {
   }
   /** ยืนอยู่บนลานปริศนาที่ยังไม่แก้: กล้องยกขึ้นให้เห็นทั้งลาน */
   view(p: THREE.Vector3): { x: number; z: number } | undefined {
-    for (const [i, b] of this.boards.entries()) if (!b.done && Math.max(Math.abs(p.x - BARE[i][0]), Math.abs(p.z - BARE[i][1])) < BARE[i][2] + 2) return { x: BARE[i][0], z: BARE[i][1] }
+    const L = LAIR.ice; if (!this.board.done && Math.max(Math.abs(p.x - L.x), Math.abs(p.z - L.z)) < BARE[0][2] + 2) return L
     if (!this.done.has('shock') && Math.hypot(p.x - LAIR.shock.x, p.z - LAIR.shock.z) < 9.5) return LAIR.shock
   }
   /** จำนวนหัวเสาที่ถืออยู่ */
@@ -154,12 +152,12 @@ export class Riddles {
     const out: Pin[] = [], see = (q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z) < 34
     if (!this.done.has('fire')) for (const b of this.bowls) if (this.torch > 0 || b.left > 0 || see(b.at)) out.push({ x: b.at.x, z: b.at.z, kind: b.left > 0 ? 'lit' : 'torch' })
     if (!this.done.has('shock')) for (const o of ORBS) if (!this.orbs.has(o.id) && see(o)) out.push({ ...o, kind: 'orb' })
-    if (!this.done.has('ice') && !this.warm) out.push({ x: BARE[0][0], z: BARE[0][1], kind: 'board' }); return out
+    return out
   }
   update(dt: number) {
     const t = this.t += dt, h = this.hero, p = h.root.position, near = (q: { x: number; z: number }, r = 55) => Math.hypot(p.x - q.x, p.z - q.z) < r
     for (const s of [...this.sinks]) { s.t += dt; s.o.position.y = -Math.max(0, s.t - .4) * 1.6; if (s.t > 2.4) { s.o.visible = false; this.sinks.splice(this.sinks.indexOf(s), 1) } }
-    for (const b of this.boards) b.update(dt, t)
+    this.board.update(dt, t)
     // ไฟในมือ: หมดเวลา โดนตี หรือกลิ้ง ไฟดับ
     if (this.torch > 0) { this.torch -= dt; const lost = h.hp < this.hp || h.state === 'roll' || h.dead; this.hp = Math.max(h.hp, 0); if (lost || this.torch <= 0) { this.torch = 0; this.stage.sfx('huff', p); impact.dust(p.clone().setY(1), 8, 1.4, .8, 0x6a6470) } }
     const H = this.hand; H.group.visible = this.torch > 0; if (H.group.visible) { const f = h.facing, k = .45 + .55 * this.torch / this.burn; H.group.position.set(p.x + Math.sin(f - 1.1) * .42, p.y + 1.12, p.z + Math.cos(f - 1.1) * .42); H.group.scale.setScalar(k); H.tick(dt, t) }

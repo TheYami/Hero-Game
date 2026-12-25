@@ -20,14 +20,18 @@ export const derive = (b: Build, g: Bonus = {}): Power => {
     heal: Math.round(45 + curve(n('flame'), 4)) + (g.heal ?? 0), flasks: 3 + Math.min(4, Math.floor(n('flame') / 5)), def: g.def ?? 0, find: 1 + (g.find ?? 0),
   }
 }
-const pct = (v: number) => `${Math.round(v * 100)}%`
-/** แถวในหน้าอัพเลเวล */
-export const GROWTH: { key: StatKey; name: string; color: string; show: [string, (p: Power) => string][] }[] = [
-  { key: 'vigor', name: 'พลังชีวิต', color: '#ff6a7a', show: [['เลือด', p => `${p.hp}`]] },
-  { key: 'stamina', name: 'ความอึด', color: '#8ae06a', show: [['สตามินา', p => `${p.st}`]] },
-  { key: 'power', name: 'พละกำลัง', color: '#ffb04a', show: [['ดาเมจฟัน', p => pct(p.atk)]] },
-  { key: 'spirit', name: 'จิตวิญญาณ', color: '#9ab4ff', show: [['สกิล', p => pct(p.skill)], ['คูลดาวน์', p => pct(p.cool)]] },
-  { key: 'flame', name: 'ไฟในกาย', color: '#ff8a5a', show: [['ยาฟื้น', p => `${p.heal}`], ['ยา', p => `${p.flasks} ขวด`]] },
+/** แถวในหน้าอัพเลเวล · gives = ค่าที่เพิ่มเมื่ออัพ */
+export const GROWTH: { key: StatKey; name: string; color: string; gives: string }[] = [
+  { key: 'vigor', name: 'พลังชีวิต', color: '#ff6a7a', gives: 'เลือด' },
+  { key: 'stamina', name: 'ความอึด', color: '#8ae06a', gives: 'สตามินา' },
+  { key: 'power', name: 'พละกำลัง', color: '#ffb04a', gives: 'พลังโจมตี' },
+  { key: 'spirit', name: 'จิตวิญญาณ', color: '#9ab4ff', gives: 'พลังสกิล · ความไว' },
+  { key: 'flame', name: 'ไฟในกาย', color: '#ff8a5a', gives: 'ยาฟื้น · จำนวนยา' },
+]
+/** ค่าพลังที่โชว์ในหน้าสเตตัสและอุปกรณ์ เป็นตัวเลขล้วน (พลังโจมตี 100 = ดาเมจตามอาวุธ) */
+export const SHEET: [string, (p: Power) => number][] = [
+  ['เลือด', p => p.hp], ['สตามินา', p => p.st], ['พลังโจมตี', p => Math.round(p.atk * 100)], ['พลังสกิล', p => Math.round(p.skill * 100)], ['ป้องกัน', p => Math.round(p.def * 100)],
+  ['ความไวสกิล', p => Math.round((1 - p.cool) * 100)], ['ยาฟื้น', p => p.heal], ['จำนวนยา', p => p.flasks], ['โบนัส EXP', p => Math.round((p.find - 1) * 100)],
 ]
 /** แต้มที่ได้ต่อหนึ่งเลเวล */
 export const POINTS = 3

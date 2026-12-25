@@ -15,10 +15,10 @@ export const LAIR: Record<Element, Glade> = { fire: { x: -132, z: -62, r: 17 }, 
 export const WOOD_FIRE = new THREE.Vector3(0, 0, -126), WOOD_IN = new THREE.Vector3(0, 0, -155), KING_DOOR = new THREE.Vector3(62, 0, 128)
 /** ถ่านไฟเก่าที่ซ่อนอยู่: เก็บแล้วได้ EXP */
 export const CACHES = [{ id: 'east', x: 142, z: 8 }, { id: 'west', x: -158, z: -24 }, { id: 'pond', x: -16, z: -9 }, { id: 'north', x: -57, z: -67 }, { id: 'south', x: 113, z: 74 }]
-/** กองไฟ: หน้าทางเข้า หน้าประตูราชา กลางป่า */
-export const SOUTH_FIRE = new THREE.Vector3(62, 0, 114), HEARTHS = [WOOD_FIRE, SOUTH_FIRE, new THREE.Vector3(9, 0, 5)]
+/** กองไฟ: หน้าทางเข้าฝั่งอาณาจักร กับหน้าประตูราชา · ต้องเดินไปจุดก่อนถึงใช้พักได้ */
+export const SOUTH_FIRE = new THREE.Vector3(62, 0, 114), HEARTHS = [WOOD_FIRE, SOUTH_FIRE]
 /** ลานปริศนาที่ต้องโล่งไม่มีหญ้า ต้นไม้ หรือหิน: x, z, ครึ่งด้าน */
-export const BARE: [number, number, number][] = [[102, -42, 5.4], [LAIR.ice.x, LAIR.ice.z, 7.2]]
+export const BARE: [number, number, number][] = [[LAIR.ice.x, LAIR.ice.z, 7.2]]
 /** ก้อนเมือกที่ขังชาวบ้าน: ริมลานฝั่งที่ห่างทางเดินที่สุด */
 export const CAGE = {} as Record<Element, { x: number; z: number }>
 /** จุดที่สไลม์เฝ้า: x, z, ชนิด, ตัวเล็กกี่ตัว, ตัวใหญ่กี่ตัว */
@@ -169,10 +169,10 @@ export function buildForest() {
   }
 
   // ---------- กองไฟ ป้าย ----------
-  const fires = HEARTHS.map(at => { const f = campfire(at, dot), smoke = pillar(new THREE.Color(1.5, .6, .16), .6, 60); smoke.position.set(at.x, 0, at.z); root.add(f.root, smoke); col.circles.push([at.x, at.z, 1.15]); return { ...f, at, smoke } })
-  // มีแสงไฟดวงเดียว ย้ายไปอยู่กองที่ใกล้เรา (แสงที่มีเงาแพง ไม่เปิดพร้อมกันหลายดวง)
+  const fires = HEARTHS.map(at => { const f = campfire(at, dot); root.add(f.root); col.circles.push([at.x, at.z, 1.15]); return { ...f, at, lit: false, k: 0 } })
+  // มีแสงไฟดวงเดียว ย้ายไปอยู่กองที่ใกล้เรา (แสงที่มีเงาแพง ไม่เปิดพร้อมกันหลายดวง) กองที่ยังไม่จุดไม่มีไฟ
   const lamp = fires[0].light, lampAt = lamp.position.clone(); for (const f of fires.slice(1)) f.light.removeFromParent()
-  ticks.push((d, t, at) => { const n = fires.reduce((a, b) => a.at.distanceTo(at) < b.at.distanceTo(at) ? a : b); lamp.position.copy(lampAt).add(n.at).sub(WOOD_FIRE); for (const f of fires) { f.tick(d, t); f.smoke.material.uniforms.uT.value = t; f.smoke.material.uniforms.uK.value = .8 * THREE.MathUtils.smoothstep(f.at.distanceTo(at), 12, 26) } })
+  ticks.push((d, t, at) => { const n = fires.reduce((a, b) => a.at.distanceTo(at) < b.at.distanceTo(at) ? a : b); lamp.position.copy(lampAt).add(n.at).sub(WOOD_FIRE); for (const f of fires) { f.k += ((f.lit ? 1 : 0) - f.k) * Math.min(1, 3 * d); f.tick(d, t); f.heat(f.k) } lamp.intensity = n.light.intensity })
   for (const [t, x, z, r] of [['ซากเมือง', 2.8, -157.4, 0], ['ป่าสไลม์', -4, -142, Math.PI]] as const) { const s = signpost(t); s.position.set(x, 0, z); s.rotation.y = r; root.add(s); col.circles.push([x, z, .25]) }
 
   // ---------- ประตูราชาสไลม์ ----------
@@ -242,6 +242,8 @@ export function buildForest() {
     /** กล้องต้องอยู่ในแนวต้นไม้ */
     clear: (x: number, z: number) => wood(x, z) < 1.1,
     occlude: grove.occlude.bind(grove),
+    /** จุดหรือดับกองไฟ (ลำดับใน HEARTHS) */
+    kindle(lit: number[], now = false) { fires.forEach((f, i) => { f.lit = lit.includes(i); if (now) f.k = +f.lit }) },
     tick(dt: number, t: number, at: THREE.Vector3) {
       for (const f of ticks) f(dt, t, at); jelly.u.uTime.value = t; film.material.uniforms.uT.value = t
       opened += ((open ? 1 : 0) - opened) * Math.min(1, 1.1 * dt); film.material.uniforms.uOpen.value = opened < .002 ? 0 : opened

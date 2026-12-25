@@ -5,12 +5,12 @@ import { DAWNBLADE, WEAPONS, type Weapon, type WeaponId } from './weapons.ts'
 export type Slot = 'weapon' | 'helm' | 'armor' | 'cape'
 export type Piece = Exclude<Slot, 'weapon'>
 export const SLOTS: { key: Slot; name: string; /** ถอดเปล่าได้ */ bare: boolean }[] = [{ key: 'weapon', name: 'อาวุธ', bare: false }, { key: 'helm', name: 'หมวก', bare: true }, { key: 'armor', name: 'เกราะ', bare: false }, { key: 'cape', name: 'ผ้าคลุม', bare: true }]
-/** ค่าที่ของให้ · def atk skill cool find เป็นสัดส่วน (.05 = 5%) */
+/** ค่าที่ของให้ · def atk skill cool find เป็นสัดส่วน (.05 = 5 แต้มบนหน้าจอ) */
 export interface Bonus { def?: number; hp?: number; st?: number; atk?: number; skill?: number; cool?: number; heal?: number; find?: number }
-const pct = (v: number) => `+${Math.round(v * 100)}%`, num = (v: number) => `+${v}`
+const pts = (v: number) => `+${Math.round(v * 100)}`, num = (v: number) => `+${v}`
 export const BONUS: { key: keyof Bonus; name: string; fmt: (v: number) => string }[] = [
-  { key: 'def', name: 'ป้องกัน', fmt: pct }, { key: 'hp', name: 'เลือด', fmt: num }, { key: 'st', name: 'สตามินา', fmt: num }, { key: 'atk', name: 'ดาเมจฟัน', fmt: pct },
-  { key: 'skill', name: 'ดาเมจสกิล', fmt: pct }, { key: 'cool', name: 'ลดคูลดาวน์', fmt: pct }, { key: 'heal', name: 'ยาฟื้น', fmt: num }, { key: 'find', name: 'EXP ที่ได้', fmt: pct },
+  { key: 'def', name: 'ป้องกัน', fmt: pts }, { key: 'hp', name: 'เลือด', fmt: num }, { key: 'st', name: 'สตามินา', fmt: num }, { key: 'atk', name: 'พลังโจมตี', fmt: pts },
+  { key: 'skill', name: 'พลังสกิล', fmt: pts }, { key: 'cool', name: 'ความไวสกิล', fmt: pts }, { key: 'heal', name: 'ยาฟื้น', fmt: num }, { key: 'find', name: 'โบนัส EXP', fmt: pts },
 ]
 /** ชุดและอาวุธทั้งหมด รวมของในบทเปิดเรื่องที่ใส่เองได้เฉพาะห้องทดสอบ */
 export type SetId = OutfitId | 'royal'
