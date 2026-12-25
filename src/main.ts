@@ -439,6 +439,7 @@ async function start() {
   hero.onSlam = (at, r, dmg) => { cam.shake = Math.max(cam.shake, .75); hitstop = .06; blast(at, r, dmg, 7) }
   gear.blast = blast; gear.sfx = stage.sfx; gear.shake = shakeCam; hero.onMoon = dmg => gear.fly(hero.root.position, hero.facing, dmg); gear.shades = hero.shades('X_Cut2', .2, moonScythe()); for (const s of gear.shades) gear.root.add(s.o)
   hero.onReap = (dmg, last) => { const p = hero.root.position, near = hero.targets().filter(t => Math.hypot(t.p.x - p.x, t.p.z - p.z) - t.r < MOON.reapRange), far = (t: { p: THREE.Vector3 }) => { const a = Math.atan2(t.p.x - p.x, t.p.z - p.z) - hero.facing; return t.p.distanceTo(p) + Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) * 4 }; near.sort((a, b) => far(a) - far(b)); gear.reap(p, hero.facing, near.slice(0, MOON.shades), dmg, last) }
+  hero.onCancel = () => gear.drop(); hero.onRoll = () => { hitstop = slowmo = 0 }
   hero.onBall = (dmg, pop) => gear.ball(() => hero.root.position.clone().add(V3(Math.sin(hero.facing), 0, Math.cos(hero.facing)).multiplyScalar(1.9)), hero.facing, dmg, pop); gear.wall = (at, r) => hero.targets().some(t => !t.pull && Math.hypot(t.p.x - at.x, t.p.z - at.z) < t.r + r - .2)
   // ฉมวก: ขว้างโซ่เกี่ยว วังน้ำวน แทงรัวเป็นแนว · ลากเฉพาะตัวเล็ก
   hero.onHook = dmg => gear.hook(hero.root.position, hero.facing, dmg); hero.onPool = (at, dmg, burst) => gear.pool(at, dmg, burst); hero.onSpear = (a, b, r, dmg, force) => { const key = ++slams + 1e6, n = Math.max(1, Math.ceil(a.distanceTo(b) / r)); for (let i = 0; i <= n; i++) blast(a.clone().lerp(b, i / n), r, dmg, force, key) }
@@ -704,7 +705,7 @@ async function start() {
     const focus = new THREE.Vector3(p.x, p.y * .4 + 1.1 + low * 1.8, p.z)
     if (locked && prey) { const sep = Math.hypot(p.x - prey.pos.x, p.z - prey.pos.z); focus.lerp(prey.focus.clone().setY(Math.min(prey.focus.y, 2.4)), Math.min(.3, 2.6 / Math.max(sep, 1) * .3)) }
     if (plot) { focus.x += (plot.x - focus.x) * .5; focus.z += (plot.z - focus.z) * .5 }
-    cam.target.lerp(focus, 1 - Math.pow(.002, dt))
+    cam.target.lerp(focus, 1 - Math.pow(1e-5, dt))
     const wide = zone === 'arena' || !!(zone === 'moor' && haunt()) || !!(zone === 'coast' && beast()) || !!duel() || (story?.on && (story.duel || story.crowd))
     cam.dist += ((plot || (zone === 'ship' && kraken.active) ? 13.5 : wide ? 11.5 : 9.5) + cam.zoom + (hero.judging ? 7 : 0) - cam.dist) * Math.min(1, (hero.judging ? 3.5 : 2) * dt)
     // เรียกดาบยักษ์: ก้มกล้องลงให้เห็นดาบทั้งเล่ม แล้วค่อยกลับมุมเดิม
@@ -764,7 +765,7 @@ async function start() {
     grade.uniforms.uHurt.value += ((hero.dead ? .7 : hero.hp < hero.max.hp * .35 ? .35 + Math.sin(t * 5) * .12 : 0) - grade.uniforms.uHurt.value) * Math.min(1, 5 * dt)
     composer.render()
   }
-  // ปรับความละเอียดกับความหนาแน่นหญ้าให้พอดีแรงเครื่องเอง: ช้าเกิน ~45 เฟรม/วินาที ลดลงทีละขั้น
+  // ปรับความละเอียดกับความหนาแน่นหญ้าให้พอดีแรงเครื่องเอง: ช้าเกิน ~55 เฟรม/วินาที ลดลงทีละขั้น
   const LEVELS: [number, number][] = phone ? [[1.5, .6], [1.25, .5], [1, .4], [.8, .28], [.65, .18]] : [[2, 1], [1.5, 1], [1.25, .85], [1, .7], [.8, .5], [.65, .35]]
   let level = LEVELS.findIndex(l => l[0] <= devicePixelRatio), slow = 0, seen = 0, before = 0, settled = false
   const setLevel = (i: number) => { level = i; const pr = Math.min(devicePixelRatio, LEVELS[i][0]); renderer.setPixelRatio(pr); composer.setPixelRatio(pr); setGrassDensity(LEVELS[i][1]); resize() }
@@ -777,7 +778,7 @@ async function start() {
     // ลดแล้วไม่ลื่นขึ้น = ช้าเพราะเบราว์เซอร์จำกัดความถี่ ไม่ใช่การ์ดจอ: คืนคุณภาพเดิมแล้วเลิกปรับ
     if (before && avg > before * .92) { settled = true; setLevel(level - 1); return }
     before = 0
-    if (avg > 1 / 45 && level < LEVELS.length - 1) { before = avg; setLevel(level + 1) }
+    if (avg > 1 / 55 && level < LEVELS.length - 1) { before = avg; setLevel(level + 1) }
   })
   if (import.meta.env.DEV) Object.assign(window, { __game: { port, coast, ship, crew, beasts, captain, crab, kraken, tides, bay, bayTale, tideFx, seaOrbs, deckOrbs, dressPort, menu, village, moor, ghosts, haunts, lamps, orbs, gear, shop, fog, kit, regroup, get buff() { return buff }, fight, endBout, demon, get bout() { return bout }, get won() { return won }, get story() { return story }, forest, brood, riddles, settle, knights, fx, tale, falls, horde, go: (z: Zone, x: number, zz: number, f = 0) => { setZone(z); hero.place(new THREE.Vector3(x, 0, zz), f) }, inv, save, cinders, gainExp, kingdom, hero, boss, cam, scene, camera, renderer, world, arena, frame, travel, hud, sfx, skillFx, giveOutfit, OUTFITS, composer, divine, get zone() { return zone }, get level() { return level }, setLevel } })
 }

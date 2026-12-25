@@ -72,6 +72,8 @@ export class Gadgets {
     for (let i = 0; i < 16; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(.05 + rng(i) * .1, 12, 9), lit), u = rng(i + 30) * 2 - 1, a = rng(i + 60) * 6.283, r = .45 + rng(i + 90) * .4, q = Math.sqrt(1 - u * u); b.position.set(q * Math.cos(a) * r, u * r, q * Math.sin(a) * r); ball.add(b) }
     const shade = new THREE.Mesh(this.flat, new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .32, depthWrite: false })); ball.castShadow = true; g.add(ball, shade); this.root.add(g); this.balls.push({ g, ball, shade, dir: new THREE.Vector3(Math.sin(face), 0, Math.cos(face)), from: at, t: 0, gone: 0, roll: 0, key: this.id += 2, dmg, pop, stuck: 0 })
   }
+  /** ฮีโร่ยกเลิกท่าก่อนตีลูกวุ้น */
+  drop() { for (const b of [...this.balls]) if (b.t < HAMMER.ballAt - .06) { skillFx.motes(b.g.position.clone().setY(.8), 24, 0x8ae85a, 4, .5, .6, -.4); this.scrap(b) } }
   private rolling(dt: number) {
     const R = HAMMER.ballR; for (const b of [...this.balls]) {
       b.t += dt; const T = HAMMER.ballAt, p = b.g.position; let sx = 1, sy = 1

@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { held, moveVec, peek, take } from './input.ts'
+import { held, moveVec, peek, press, take } from './input.ts'
 import { bakeMoves, MOVE_NAMES } from './anim.ts'
 import { guardDome, impact, skillFx, spiritMat, SwordTrail } from './fx.ts'
 import { Cape, HeroSkin, ornaments, OUTFITS, type Outfit } from './outfit.ts'
@@ -20,7 +20,7 @@ type State = 'move' | 'roll' | 'attack' | 'sit' | 'stand' | 'hurt' | 'heal' | 'd
 const WALK = 3.2, RUN = 6.2, GRAV = 30, JUMP = 10.5
 export const RADIUS = .35
 /** ค่าคงที่ของตัวละคร เลือด สตามินา ยา และตัวคูณดาเมจมาจากสเตตัส ดู growth.ts (ดาเมจและสตามินาตอนฟันอยู่ที่อาวุธ ดู weapons.ts) */
-export const STATS = { stRoll: 24, stJump: 10, stSkill: { q: 14, e: 22, r: 34 } as Record<SkillKey, number>, stRegen: 34, /** หยุดพักกี่วิก่อนเริ่มฟื้น */ stRest: .75, /** หมดแรงแล้วต้องฟื้นถึงสัดส่วนนี้ถึงจะออกแรงได้อีก */ stBack: .35, /** พลังองครักษ์ใช้แรงแค่นี้ */ stWard: .25, rollInvuln: .5, slowMul: .45, crit: 1.5 }
+export const STATS = { stRoll: 24, stJump: 10, stSkill: { q: 14, e: 22, r: 34 } as Record<SkillKey, number>, stRegen: 34, /** หยุดพักกี่วิก่อนเริ่มฟื้น */ stRest: .75, /** หมดแรงแล้วต้องฟื้นถึงสัดส่วนนี้ถึงจะออกแรงได้อีก */ stBack: .35, /** พลังองครักษ์ใช้แรงแค่นี้ */ stWard: .25, /** กลิ้งนานเท่านี้ และอมตะต่ออีกนิดหลังลุก */ rollTime: .36, rollInvuln: .44, rollSpeed: 10.5, /** ชะงักตอนโดนตี */ hurtTime: .38, /** อมตะหลังโดนตี (นับรวมตอนชะงัก) */ hurtInvuln: 1.7, slowMul: .45, crit: 1.5 }
 /** การพุ่งที่ชนแล้วทำดาเมจ (โล่กระแทก / แทงพุ่ง) */
 interface Dash { dmg: number; time: number; stop: boolean; stagger: boolean; speed: number; /** ทิ้งรอยแสงระเบิดตามหลัง */ rift?: boolean }
 /** การกระโดดฟาด: เวลาง้าง เวลารวม ความสูง รัศมีและดาเมจ · judge = เรียกดาบยักษ์ */
@@ -110,7 +110,7 @@ export class Player {
   private model: THREE.Object3D
   private mixer: THREE.AnimationMixer; private acts = new Map<string, THREE.AnimationAction>(); private cur?: THREE.AnimationAction
   private timer = 0; private dur = 1; private combo = 0; private face = 0; private onSitDone?: () => void
-  private inv = 0; private stDelay = 0; private healed = false; private rollT = 0
+  private inv = 0; private stDelay = 0; private healed = false;
   constructor(g: GLTF) {
     const m = this.model = SkeletonUtils.clone(g.scene); m.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true } })
     // ท่าใหม่ต้องอบตอนกระดูกยังอยู่ท่าตั้งต้น
@@ -186,7 +186,16 @@ export class Player {
   play(name: string, fade = .18, speed = 1, force = false) {
     const a = this.acts.get(name); if (!a) return a
     if (a === this.cur) { a.setEffectiveTimeScale(speed); if (force) a.reset().play(); return a }
-    a.reset().setEffectiveTimeScale(speed).setEffectiveWeight(1).fadeIn(fade).play(); this.cur?.fadeOut(fade); this.cur = a; return a
+    // เดินกับวิ่งสลับกันโดยไม่เริ่มก้าวใหม่
+    const old = this.cur, on = a.isRunning() && this.mix.has(a), gaits = (x?: THREE.AnimationAction) => /^(Walking|Running)_A$/.test(x?.getClip().name ?? '')
+    if (!on || a.loop === THREE.LoopOnce) { a.reset().play(); if (gaits(a) && gaits(old)) a.time = old!.time / old!.getClip().duration * a.getClip().duration }
+    a.setEffectiveTimeScale(speed); if (!this.mix.has(a)) this.mix.set(a, 0); for (const [x, w] of this.mix) this.mix0.set(x, w); this.cur = a; this.fadeT = 0; this.fadeD = fade; if (fade <= 0) this.blend(0); return a
+  }
+  // น้ำหนักท่ารวมกันได้ 1 เสมอ ตัดท่ากลางคันแล้วไม่กระตุก
+  private mix = new Map<THREE.AnimationAction, number>(); private mix0 = new Map<THREE.AnimationAction, number>(); private fadeT = 0; private fadeD = 0
+  private blend(dt: number) {
+    this.fadeT += dt; const u = this.fadeD > 0 ? Math.min(1, this.fadeT / this.fadeD) : 1, k = u * (2 - u)
+    for (const a of [...this.mix.keys()]) { const w0 = this.mix0.get(a) ?? 0, w = a === this.cur ? w0 + (1 - w0) * k : w0 * (1 - k); if (w <= 0 && a !== this.cur) { a.stop(); this.mix.delete(a); this.mix0.delete(a) } else { this.mix.set(a, w); a.setEffectiveWeight(w) } }
   }
   clipLen(name: string) { return this.acts.get(name)?.getClip().duration ?? .5 }
   get sitting() { return this.state === 'sit' }
@@ -241,34 +250,34 @@ export class Player {
 
   /** โดนโจมตี: คืน true ถ้าโดนจริง (กลิ้งช่วงต้นหรือเพิ่งโดนตีจะไม่โดน) */
   hurt(dmg: number, from: THREE.Vector3, knock = 7) {
-    if (this.state === 'dead' || this.inv > 0 || (this.state === 'roll' && this.rollT < STATS.rollInvuln + this.max.dodge)) return false
+    if (this.state === 'dead' || this.inv > 0 || this.safeT > 0) return false
     if (this.state === 'leap' || this.dashing) return false // ลอยอยู่หรือกำลังพุ่งกระแทก ไม่โดน
     if (this.guardT > 0) { // ยกโล่กันไว้: ไม่เสียเลือด ถอยนิดหน่อย โล่หมดฤทธิ์
-      this.guardT = 0; this.inv = .3; this.state = 'block'; this.timer = .4
+      this.guardT = 0; this.inv = .8; this.state = 'block'; this.timer = .4
       const dx = this.root.position.x - from.x, dz = this.root.position.z - from.z, d = Math.hypot(dx, dz) || 1
       this.vel.set(dx / d * 3, 0, dz / d * 3); this.face = Math.atan2(-dx, -dz); this.play('Block_Hit', .05, 1.4, true); this.onSfx('block'); impact.flash(this.root.position.clone().add(new THREE.Vector3(-dx / d, 1, -dz / d)), 2.8, 0x9fd8ff)
       return false
     }
     if (this.state === 'scene') return false
     if (this.fx('holy') && this.wardT <= 0) { // แสงของชุดกันให้
-      this.wardT = this.fx('holy'); this.inv = .5; this.onSfx('block', 1.3); impact.flash(this.root.position.clone().setY(1), 3, 0xffe08a); skillFx.pulse(this.root.position, 2.2, 0xffe08a); return false
+      this.wardT = this.fx('holy'); this.inv = 1; this.onSfx('block', 1.3); impact.flash(this.root.position.clone().setY(1), 3, 0xffe08a); skillFx.pulse(this.root.position, 2.2, 0xffe08a); return false
     }
     dmg = Math.max(1, Math.round(dmg * (1 - this.max.def)))
     const w = this.weapon.ward; if (w && dmg < 20) { // เกราะองครักษ์: ตีเบา ๆ ไม่สะเทือน
-      this.hp = Math.max(0, this.hp - dmg * w); this.inv = .25; this.onSfx('block', .8); impact.flash(this.root.position.clone().setY(1), 1.6, this.outfit.accent); if (this.hp > 0) return true
+      this.hp = Math.max(0, this.hp - dmg * w); this.inv = .5; this.onSfx('block', .8); impact.flash(this.root.position.clone().setY(1), 1.6, this.outfit.accent); if (this.hp > 0) return true
     } else this.hp = Math.max(0, this.hp - dmg * (w ?? 1))
-    this.spared(); this.inv = .6; if (this.fx('slime') && this.hp > 0) this.pend.push({ at: this.root.position.clone().setY(0), t: .05, r: 3, dmg: this.fx('slime'), c: 0x8ae85a })
+    this.spared(); this.unwind(false); this.inv = STATS.hurtInvuln; if (this.fx('slime') && this.hp > 0) this.pend.push({ at: this.root.position.clone().setY(0), t: .05, r: 3, dmg: this.fx('slime'), c: 0x8ae85a })
     const dx = this.root.position.x - from.x, dz = this.root.position.z - from.z, d = Math.hypot(dx, dz) || 1
-    this.vel.set(dx / d * knock, 3.5, dz / d * knock); this.grounded = false
+    this.vel.set(dx / d * knock, 2.4, dz / d * knock); this.grounded = false
     if (this.hp <= 0) { this.state = 'dead'; this.play('Death_A', .1); this.onSfx('hurt'); this.onSfx('die'); return true }
     this.onSfx('hurt')
-    this.state = 'hurt'; this.timer = .5; this.combo = 0; this.face = Math.atan2(-dx, -dz); this.play('Hit_A', .05, 1.2, true)
+    this.state = 'hurt'; this.timer = STATS.hurtTime; this.combo = 0; this.face = Math.atan2(-dx, -dz); this.play('Hit_A', .05, 1.2, true)
     return true
   }
 
   /** โดนลวก: เสียเลือดโดยไม่กระเด็น คืน true ถ้าโดน */
   scald(dmg: number) {
-    if (this.state === 'dead' || this.state === 'scene' || this.state === 'leap' || this.dashing || (this.state === 'roll' && this.rollT < STATS.rollInvuln + this.max.dodge)) return false
+    if (this.state === 'dead' || this.inv > 0 || this.state === 'scene' || this.state === 'leap' || this.dashing || this.safeT > 0) return false
     this.hp = Math.max(0, this.hp - dmg * (1 - this.max.def)); this.spared(); if (this.hp <= 0) { this.state = 'dead'; this.vel.set(0, 0, 0); this.play('Death_A', .1); this.onSfx('die') }
     return true
   }
@@ -281,6 +290,7 @@ export class Player {
     for (const k of ['q', 'e', 'r'] as SkillKey[]) this.cd[k] = Math.max(0, this.cd[k] - dt)
     const lockFace = () => { if (aim) this.face = Math.atan2(aim.x - p.x, aim.z - p.z) }
     const damp = (k: number) => { this.vel.x *= Math.pow(k, dt); this.vel.z *= Math.pow(k, dt) }
+    this.chainT -= dt; this.safeT -= dt; this.dodge()
     if (this.state === 'dead') damp(.01)
     else if (this.state === 'scene') {
       if (this.freeze && this.cur && this.cur.time >= this.freeze) this.cur.setEffectiveTimeScale(0)
@@ -298,7 +308,7 @@ export class Player {
       if (!this.healed && this.timer < this.dur * .45) { this.healed = true; if (this.brewing) { this.onTool('brew', p); skillFx.motes(p.clone().setY(.8), 40, 0xd87aff, 2.6, .4, 1.1, 1.8); skillFx.flash(p, 0xc85aff, 10); skillFx.pulse(p, 2.2, 0xd87aff); this.onSfx('holy', 1.3) } else { skillFx.motes(p.clone().setY(.8), 30, 0xffb050, 2.2, .4, 1.1, 1.6); skillFx.flash(p, 0xff9a40, 9); skillFx.pulse(p, 1.7, 0xffa040); this.hp = Math.min(this.max.hp, this.hp + this.max.heal); this.onSfx('heal') } }
       if (this.timer <= 0) this.state = 'move'
     }
-    else if (this.state === 'roll') { this.rollT += dt; if (this.timer <= 0) this.state = 'move'; else damp(.25) }
+    else if (this.state === 'roll') { if (this.timer <= 0) this.state = 'move'; else damp(.25) }
     else if (this.state === 'guard') {
       damp(.0005)
       if (mv.len > .05) this.face = this.moveFace(mv, camYaw); else lockFace()
@@ -341,6 +351,7 @@ export class Player {
         this.cur?.setEffectiveTimeScale(0); this.vfx -= dt
         if (this.vfx <= 0 && this.blade) { this.vfx = .05; const b = this.blade.o.localToWorld(this.blade.b.clone()); skillFx.motes(b, 1 + Math.round(this.charge * 3), this.outfit.accent, .8, .5 + this.charge * .4, .5, 1); if (this.charge >= 1) impact.dust(p, 1, 2, .4) }
       } else { this.atkT += dt; this.cur?.setEffectiveTimeScale(this.atkSpeed) }
+      if (this.atkCombo && mv.len > .1) { const f = this.moveFace(mv, camYaw), v = 1.6 * mv.len * slowMul * dt; p.x += Math.sin(f) * v; p.z += Math.cos(f) * v } // ขยับเท้าได้ระหว่างฟัน
       const k = this.atkK, hits = this.sw.hits, last = hits[hits.length - 1][1]
       if (this.atkCombo && take('attack', 700)) this.queued = true // กดล่วงหน้าได้ ต่อคอมโบเมื่อดาบฟาดจบ
       if (k < hits[0][0] && (aim || this.aimTarget)) { const a = aim ?? this.aimTarget!.p; this.face = Math.atan2(a.x - p.x, a.z - p.z) } // หันตามเป้าระหว่างง้าง
@@ -351,21 +362,22 @@ export class Player {
       }
       if (this.atkCombo && k >= last && this.queued && this.combo < this.weapon.combo.length && !this.tired) this.swing(mv.len > .05 ? this.moveFace(mv, camYaw) : undefined, aim)
       else if (k >= last && (peek('roll') || peek('jump') || peek('skillQ') || peek('skillE') || peek('skillR'))) this.endAttack() // ยกเลิกท่าหลังดาบฟาดได้
+      else if (this.atkCombo && k >= last + .03 && mv.len > .3 && !this.queued) { const n = this.combo; this.endAttack(); this.chain = n; this.chainT = .45 } // ฟันจบแล้วเดินต่อได้เลย คอมโบยังไม่ขาด
       else if (k >= this.sw.end) this.endAttack()
     }
     if (this.state === 'move') {
       // ทิศทางอิงกล้อง: ดันขึ้น = เดินออกจากกล้อง
       const sx = Math.sin(camYaw), cz = Math.cos(camYaw), wx = mv.x * cz + mv.y * sx, wz = -mv.x * sx + mv.y * cz
-      const spd = (mv.len > .7 && !this.tired ? RUN : WALK * (this.tired ? .8 : 1)) * slowMul * (this.weapon.run ?? 1), k = this.grounded ? this.slip > 0 ? 1.7 : 14 : 4
-      this.vel.x += (wx * spd - this.vel.x) * Math.min(1, k * dt); this.vel.z += (wz * spd - this.vel.z) * Math.min(1, k * dt)
+      const spd = (mv.len > .7 && !this.tired ? RUN : WALK * (this.tired ? .8 : 1)) * slowMul * (this.weapon.run ?? 1), k = this.grounded ? this.slip > 0 ? 1.7 : 22 : 5, g = 1 - Math.exp(-k * dt)
+      this.vel.x += (wx * spd - this.vel.x) * g; this.vel.z += (wz * spd - this.vel.z) * g
       if (mv.len > .05) this.face = Math.atan2(wx, wz)
       const ready = this.grounded && !this.tired
       if (ready && take('jump') && this.use(STATS.stJump)) { this.vel.y = JUMP; this.grounded = false; this.play('Jump_Start', .08); this.onSfx('jump') }
-      else if (ready && take('roll') && this.use(STATS.stRoll)) {
+      else if (ready && take('roll', 400) && this.use(STATS.stRoll)) {
         if (mv.len < .05) lockFace()
-        const d = this.face; this.state = 'roll'; this.rollT = 0; this.vel.x = Math.sin(d) * 9 * slowMul; this.vel.z = Math.cos(d) * 9 * slowMul; this.play('Dodge_Forward', .06, 1.3, true); this.onSfx('roll'); if (this.fx('shadow')) this.shadeT = 2; if (this.fx('mist')) { this.ghost(); this.pend.push({ at: p.clone().setY(0), t: .4, r: 2.6, dmg: this.fx('mist'), c: 0x7ae8e0 }) } this.timer = this.clipLen('Dodge_Forward') / 1.3 * .9
+        const d = this.face; this.state = 'roll'; this.vel.x = Math.sin(d) * STATS.rollSpeed * slowMul; this.vel.z = Math.cos(d) * STATS.rollSpeed * slowMul; this.root.rotation.y = d; this.chainT = 0; this.safeT = STATS.rollInvuln + this.max.dodge; this.onRoll(); this.play('Dodge_Forward', .05, this.clipLen('Dodge_Forward') / STATS.rollTime * .92, true); this.onSfx('roll'); if (this.fx('shadow')) this.shadeT = 2; if (this.fx('mist')) { this.ghost(); this.pend.push({ at: p.clone().setY(0), t: .4, r: 2.6, dmg: this.fx('mist'), c: 0x7ae8e0 }) } this.timer = STATS.rollTime
       }
-      else if (ready && take('attack')) { this.combo = 0; this.swing(mv.len > .05 ? this.face : undefined, aim) }
+      else if (ready && take('attack')) { this.combo = this.chainT > 0 && this.chain < this.weapon.combo.length ? this.chain : 0; this.swing(mv.len > .05 ? this.face : undefined, aim) }
       else if (ready && this.cd.q <= 0 && take('skillQ')) this.skill('q', mv.len > .05 ? this.face : undefined, aim)
       else if (ready && this.cd.e <= 0 && take('skillE')) this.skill('e', mv.len > .05 ? this.face : undefined, aim)
       else if (ready && this.cd.r <= 0 && take('skillR')) this.skill('r', mv.len > .05 ? this.face : undefined, aim)
@@ -373,7 +385,7 @@ export class Player {
       else if (this.grounded && this.kit.brew > 0 && take('brew')) this.sip(true)
       else if (this.grounded && this.kit.bomb > 0 && take('bomb')) this.throwBomb(mv.len > .05 ? this.face : undefined, aim)
       else if (this.grounded && this.kit.stone > 0 && take('stone')) { this.state = 'cast'; this.casting = 'stone'; this.castT = this.castN = 0; this.timer = 1.6; this.vel.set(0, 0, 0); this.play('X_Call', .1, .7, true); this.onSfx('chargeUp', 1.6) }
-      else if (this.grounded) { const h = Math.hypot(this.vel.x, this.vel.z); this.play(h > 4.4 ? 'Running_A' : h > .5 ? 'Walking_A' : this.weapon.idle, .2, h > 4.4 ? Math.max(1, h / RUN) : Math.max(.7, h / WALK)) }
+      else if (this.grounded) { const h = Math.hypot(this.vel.x, this.vel.z); this.play(h > 4.4 ? 'Running_A' : h > .5 ? 'Walking_A' : this.weapon.idle, .15, h > 4.4 ? Math.max(1, h / RUN) : Math.max(.7, h / WALK)) }
       else if (this.vel.y < 0) this.play('Jump_Idle', .25)
     }
     if (this.stDelay <= 0 && !['attack', 'roll', 'cast', 'leap', 'bash', 'guard'].includes(this.state)) this.st = Math.min(this.max.st, this.st + STATS.stRegen * this.max.regen * dt * (this.state === 'heal' ? .4 : 1))
@@ -386,11 +398,28 @@ export class Player {
     const hs = Math.hypot(this.vel.x, this.vel.z)
     if (this.grounded && this.state === 'move' && hs > .8) { this.stepDist += hs * dt; if (this.stepDist > (hs > 4.4 ? 1.5 : 1.05)) { this.stepDist = 0; this.onSfx(this.slow > 0 ? 'squelch' : 'step', hs > 4.4 ? 1.1 : 1); if (hs > 4.4) impact.dust(p, 2, .7, .3) } } else this.stepDist = .7
     collide(p, RADIUS, col)
-    let d = this.face - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); this.root.rotation.y += d * Math.min(1, (this.state === 'roll' || this.state === 'attack' || this.state === 'bash' || this.state === 'leap' ? 30 : 14) * dt)
+    let d = this.face - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); this.root.rotation.y += d * (1 - Math.exp(-(this.state === 'roll' || this.state === 'attack' || this.state === 'bash' || this.state === 'leap' ? 34 : 20) * dt))
     this.blob.position.set(p.x, .03, p.z); const s = 1 / (1 + p.y * .25); this.blob.scale.setScalar(s); (this.blob.material as THREE.MeshBasicMaterial).opacity = .35 * s
     // กะพริบตอนอมตะหลังโดนตี
-    this.root.visible = !this.hidden && (this.state === 'dead' || this.inv <= 0 || Math.floor(this.inv * 20) % 2 === 0); this.blob.visible = !this.hidden
-    this.mixer.update(dt); this.effects(dt)
+    this.root.visible = !this.hidden && (this.state === 'dead' || this.inv <= 0 || Math.floor(this.inv * 24) % 3 !== 0); this.blob.visible = !this.hidden
+    this.blend(dt); this.mixer.update(dt); this.effects(dt)
+  }
+  /** สกิลที่ยังไม่ออกถูกยกเลิก (main.ts เก็บของที่ค้างอยู่) และเริ่มกลิ้ง (เลิกหยุดจังหวะ) */
+  onCancel: () => void = () => {}; onRoll: () => void = () => {}; private wish = false; private chain = 0; private chainT = 0; private safeT = 0
+  /** กดกลิ้ง = ทิ้งทุกท่าที่ทำอยู่ทันที · ลอยอยู่กลางอากาศให้กลิ้งตอนถึงพื้น */
+  private dodge() {
+    const s = this.state; if (s === 'leap' && this.leapT >= this.jump.wind) { if (take('roll', 250)) this.wish = true; return }
+    if (this.wish) { this.wish = false; if (s === 'slam') press('roll') }
+    if (this.tired || (!this.grounded && s !== 'leap') || !['attack', 'cast', 'bash', 'slam', 'guard', 'block', 'heal', 'hurt', 'leap'].includes(s) || !peek('roll', s === 'hurt' ? 400 : 250)) return
+    this.unwind(); this.state = 'move'; this.grounded = true; this.root.position.y = 0
+  }
+  /** เก็บท่าที่ค้างครึ่งทาง: ยาที่ยังไม่ทันดื่มได้คืน */
+  private unwind(back = true) {
+    if (back && this.state === 'heal' && !this.healed && !this.brewing) this.flasks++
+    if (this.casting === 'hook') { const w = this.root.getObjectByName('Harpoon'); if (w) w.visible = true }
+    if (this.state === 'cast') this.onCancel()
+    if (this.state === 'attack') this.endAttack()
+    this.healed = true; this.guardT = 0; this.casting = ''; this.lashAt = undefined; this.dash.rift = false; this.queued = false; this.wish = false; this.cur?.setEffectiveTimeScale(1)
   }
   private grass = 0
   /** หอบ: ไอน้ำออกปาก กดออกท่าไม่ติด จนฟื้นถึงเกณฑ์ */
