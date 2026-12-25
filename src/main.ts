@@ -88,7 +88,7 @@ const query = new URLSearchParams(location.search), ask = query.get('prologue'),
 /** มาจากการกดเริ่มเกมใหม่: เข้าเรื่องเลยไม่ต้องผ่านเมนูอีก */
 const straight = sessionStorage.getItem('hero3d-go') === 'new'; sessionStorage.removeItem('hero3d-go')
 const SAVE_KEY = lab ? 'hero3d-test' : 'hero3d-save'
-const save: { slimeDead?: boolean; weapon?: WeaponId; outfit?: OutfitId; outfits?: OutfitId[]; story?: Chapter; worn?: Inventory['worn']; bag?: Inventory['bag']; build?: Build; level?: number; exp?: number; /** ระบบเก่า: ถ่านไฟที่ถืออยู่ */ embers?: number; /** EXP ที่ทำตกไว้ */ lost?: { x: number; z: number; n: number; zone?: Zone }
+const save: { slimeDead?: boolean; weapon?: WeaponId; outfit?: OutfitId; outfits?: OutfitId[]; story?: Chapter; worn?: Inventory['worn']; bag?: Inventory['bag']; build?: Build; level?: number; exp?: number; /** รุ่นของสเตตัส (1 = แยกสายกายภาพ/เวทย์) */ paths?: number; /** ระบบเก่า: ถ่านไฟที่ถืออยู่ */ embers?: number; /** EXP ที่ทำตกไว้ */ lost?: { x: number; z: number; n: number; zone?: Zone }
   /** ป่าสไลม์: ชิ้นส่วนกุญแจ ประตูเปิดแล้ว ปราบราชาแล้ว ได้จี้แล้ว เคยเข้าป่าแล้ว · hearth = กองไฟที่พักล่าสุด · arms = อาวุธหายาก */
   keys?: Element[]; door?: boolean; king?: boolean; pendant?: boolean; wood?: boolean; /** soul ที่สะสมไว้ */ soul?: number; hearth?: Zone; arms?: WeaponId[]
   /** ผนึกที่แก้แล้ว หัวเสาที่เก็บได้/ใส่แล้ว พักที่กองไฟไหน กองไหนจุดแล้ว (ลำดับใน HEARTHS) · woods = รุ่นของป่า */
@@ -140,7 +140,7 @@ async function start() {
   inv.load(save.worn ?? { weapon: save.weapon ?? 'swordShield', helm: `${old}.helm`, armor: `${old}.armor`, cape: `${old}.cape` }, save.bag); hud.inv = inv
   /** ให้ตัวละครตรงกับของที่สวมอยู่ */
   /** คิดค่าพลังใหม่จากสเตตัส ของที่สวม และยาพลัง */
-  const regrow = () => { hero.perk = inv.perk; hero.grow(save.build ?? {}, inv.bonus()); if (buff > 0) { hero.max.atk += BREW.power; hero.max.skill += BREW.power } }
+  const regrow = () => { hero.perk = inv.perk; hero.grow(save.build ?? {}, inv.bonus()); if (buff > 0) { hero.max.atk += BREW.power; hero.max.mag += BREW.power } }
   const dress = () => { hero.wear({ helm: inv.look('helm'), armor: inv.look('armor'), cape: inv.look('cape') }); if (hero.weapon !== inv.weapon) hero.setWeapon(inv.weapon); regrow() }
   let looks = ''
   inv.onChange = () => {
@@ -178,7 +178,7 @@ async function start() {
   const onHit = (light = false) => {
     if (pulsing) { cam.shake = Math.max(cam.shake, .12); return } hero.landed()
     if (light || hero.weapon.ward) { hitstop = Math.max(hitstop, light ? .03 : .045); cam.shake = Math.max(cam.shake, .2); return }
-    const heavy = hero.state === 'bash' || hero.state === 'slam' || (hero.state === 'attack' && hero.swingDamage / hero.max.atk >= 80)
+    const heavy = hero.state === 'bash' || hero.state === 'slam' || (hero.state === 'attack' && hero.swingDamage / hero.pow >= 80)
     hitstop = heavy ? .11 : .07; if (heavy) slowmo = .2; cam.shake = Math.max(cam.shake, heavy ? .4 : .18)
   }
   boss.onHit = () => onHit()
@@ -402,7 +402,8 @@ async function start() {
   }
   // เซฟจากระบบเก่า (จ่ายถ่านไฟซื้อแต้ม): แต้มที่อัพไว้ยังอยู่ คิดเลเวลจากแต้มนั้น ถ่านไฟที่เหลือกลายเป็น EXP
   if (save.level === undefined) { save.level = 1 + Math.ceil(Object.values(save.build ?? {}).reduce((a, b) => a + b, 0) / POINTS); save.exp = save.embers ?? 0; delete save.embers }
-  if (outdated(save.build ?? {})) save.build = {}
+  // แยกสายกายภาพกับสายเวทย์แล้ว INT ไม่เพิ่มดาเมจอาวุธกายภาพ: คืนแต้มให้จัดใหม่หนึ่งครั้ง
+  if (outdated(save.build ?? {}) || (!lab && save.paths !== 1)) save.build = {}; save.paths = 1
   const climb = () => { while (save.level! < LEVEL_MAX && save.exp! >= needOf(save.level!)) { save.exp! -= needOf(save.level!); save.level!++ } if (save.level! >= LEVEL_MAX) save.exp = 0 }
   climb()
   const showExp = () => { hud.level = save.level!; hud.exp = save.exp ?? 0; hud.points = (save.level! - 1) * POINTS - spentOf(save.build ?? {}) }
@@ -411,7 +412,7 @@ async function start() {
     const from = save.level!; if (from >= LEVEL_MAX) return
     save.exp = (save.exp ?? 0) + n; hud.gain(n); climb()
     showExp(); writeSave(); if (save.level === from) return
-    hero.hp = hero.max.hp; hero.st = hero.max.st; hero.tired = false; hud.levelUp((save.level! - from) * POINTS); const p = hero.root.position
+    hero.hp = hero.max.hp; hero.st = hero.max.st; hero.mp = hero.max.mp; hero.tired = false; hud.levelUp((save.level! - from) * POINTS); const p = hero.root.position
     sfx.play('holy'); skillFx.motes(p.clone().setY(.4), 60, 0xffc860, 3, .6, 1.3, 2.2); skillFx.pulse(p, 3, 0xffd070); skillFx.flash(p, 0xffc060, 11)
   }
   /** ได้ soul จากศัตรูที่ล้ม แยกจาก EXP ตายแล้วไม่หาย */
@@ -439,6 +440,7 @@ async function start() {
   hero.onSlam = (at, r, dmg) => { cam.shake = Math.max(cam.shake, .75); hitstop = .06; blast(at, r, dmg, 7) }
   gear.blast = blast; gear.sfx = stage.sfx; gear.shake = shakeCam; hero.onMoon = dmg => gear.fly(hero.root.position, hero.facing, dmg); gear.shades = hero.shades('X_Cut2', .2, moonScythe()); for (const s of gear.shades) gear.root.add(s.o)
   hero.onReap = (dmg, last) => { const p = hero.root.position, near = hero.targets().filter(t => Math.hypot(t.p.x - p.x, t.p.z - p.z) - t.r < MOON.reapRange), far = (t: { p: THREE.Vector3 }) => { const a = Math.atan2(t.p.x - p.x, t.p.z - p.z) - hero.facing; return t.p.distanceTo(p) + Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) * 4 }; near.sort((a, b) => far(a) - far(b)); gear.reap(p, hero.facing, near.slice(0, MOON.shades), dmg, last) }
+  gear.foes = () => hero.targets(); hero.onSpell = (k, dmg, last, t) => { const p = hero.root.position; if (k === 'nova') gear.nova(p, dmg); else if (k === 'meteor') gear.meteor(t?.p ?? p.clone().add(V3(Math.sin(hero.facing) * 6, 0, Math.cos(hero.facing) * 6)), dmg, last, t); else gear.orb(hero.tip(), hero.facing, dmg, k === 'fire', t) }
   hero.onCancel = () => gear.drop(); hero.onRoll = () => { hitstop = slowmo = 0 }
   hero.onBall = (dmg, pop) => gear.ball(() => hero.root.position.clone().add(V3(Math.sin(hero.facing), 0, Math.cos(hero.facing)).multiplyScalar(1.9)), hero.facing, dmg, pop); gear.wall = (at, r) => hero.targets().some(t => !t.pull && Math.hypot(t.p.x - at.x, t.p.z - at.z) < t.r + r - .2)
   // ฉมวก: ขว้างโซ่เกี่ยว วังน้ำวน แทงรัวเป็นแนว · ลากเฉพาะตัวเล็ก
@@ -499,7 +501,7 @@ async function start() {
     await hud.fade(false); busy = false
   }
 
-  hud.pics = shootItems(renderer, hero, ENV.camp, scene, lab, { crystal: [lootMesh('crystal'), 0x7ae8ff], bomb: [lootMesh('bomb'), 0xff8a3a], brew: [lootMesh('brew'), 0xc85aff], stone: [lootMesh('stone'), 0x7affb0], flask: [lootMesh('flask'), 0xff9a3a], ...Object.fromEntries((Object.keys(CHARMS) as CharmId[]).map(k => [`charm.${k}`, [charmMesh(k), CHARMS[k].accent]])) }); hero.place(START, START_FACE); dress(); hero.refill()
+  hud.pics = shootItems(renderer, hero, ENV.camp, scene, lab, { crystal: [lootMesh('crystal'), 0x7ae8ff], bomb: [lootMesh('bomb'), 0xff8a3a], brew: [lootMesh('brew'), 0xc85aff], stone: [lootMesh('stone'), 0x7affb0], flask: [lootMesh('flask'), 0xff9a3a], mana: [lootMesh('mana'), 0x5aa8ff], ...Object.fromEntries((Object.keys(CHARMS) as CharmId[]).map(k => [`charm.${k}`, [charmMesh(k), CHARMS[k].accent]])) }); hero.place(START, START_FACE); dress(); hero.refill()
   const clock = new THREE.Clock(); let t = 0
   /** ถ่ายรูปบอสในฉากจริงไว้ทำการ์ดเลือก */
   const portrait = (id: BoutId) => {
@@ -565,7 +567,7 @@ async function start() {
 
     // บนลานปริศนา: กล้องยกสูงให้เห็นทั้งกระดาน ออกมาแล้วกลับมุมเดิมที่ผู้เล่นตั้งไว้
     const plot = zone === 'forest' && !fight && !tale.on && !locked ? riddles.view(p) : undefined; rise += ((plot ? 1 : 0) - rise) * Math.min(1, 2.5 * dt)
-    if (buff > 0 && (buff -= wdt) <= 0) regrow(); if (zone === 'village') tickTown(dt); if (zone === 'port') bayTale.tick(dt); gear.update(wdt, p)
+    if (buff > 0 && (buff -= wdt) <= 0) regrow(); if (zone === 'village') tickTown(dt); if (zone === 'port') bayTale.tick(dt); gear.update(wdt, p); { const c = hero.chanting; gear.chant(p, c, hero.chantK === 'r', wdt) }
     hero.update(wdt, cam.yaw, colOf(), locked && prey ? prey.focus : undefined); tale.update(dt); if (story?.on) story.update(wdt, () => take('use')); else if (zone === 'forest' && tale.on) { for (const k of knights) if (!k.up || k.dead) k.update(dt); riddles.update(dt); fx.update(dt, camera.position) } else if (zone === 'forest') { riddles.update(wdt); if (!lab && !brood.haven) brood.scatter(woodHaven); brood.calm = !!foe(); brood.update(wdt); for (const k of knights) k.update(wdt); fx.update(wdt, camera.position) } else if (zone === 'moor') { if (tale.on) { orbs.clear(); for (const k of haunts) { k.frozen = true; k.update(dt); k.frozen = false } fogFx.update(dt, camera.position) } else { if (!lab) { if (!ghosts.haven) regroup('moor'); lamps.update(wdt) } ghosts.calm = !!haunt(); ghosts.update(wdt); for (const k of haunts) k.update(wdt); orbs.update(wdt); fogFx.update(wdt, camera.position) } } else if (zone === 'coast') { if (tale.on) { seaOrbs.clear(); for (const k of beasts) if (!k.asleep) { k.frozen = true; k.update(dt); k.frozen = false } } else { if (!lab && !crew.haven) regroup('coast'); crew.calm = !!beast(); if (!lab || bout) { crew.update(wdt); for (const k of beasts) if (!k.asleep) k.update(wdt) } tides.update(wdt, !!beast() || lab); tides.wave(wdt); seaOrbs.update(wdt) } if (captain.asleep) captain.vanish(); tideFx.update(wdt, camera.position) } else if (zone === 'ship') { kraken.frozen = tale.on; if (tale.on) deckOrbs.clear(); kraken.update(wdt); deckOrbs.update(wdt); deckFx.update(wdt, camera.position) } else if (bout === 'king') { if (won) { demon!.update(wdt); demon!.effects(wdt) } else { demon!.tickFoe(wdt, true); if (demon!.broken) { win('ราชาปีศาจเข่าทรุดแล้ว'); demon!.rest(); demon!.act('Stagger', 1, true, .1); skillFx.motes(demon!.pos.clone().setY(1.8), 40, 0xff3a1a, 3, .6, 1.2, -1); shakeCam(1) } } } else if (city() && !(menu.front && story)) { if (!horde.roaming) horde.scatter(haven); horde.update(wdt, true) }
     if (!started && !told && (p.distanceTo(START) > .4 || hero.sitting)) { started = true; title.classList.add('gone') }
 
@@ -697,7 +699,7 @@ async function start() {
     if (fireNear > .05 && Math.random() < dt * 9) sfx.play('crackle', { pos: hearth, vol: .5 + Math.random() * .5, pitch: .7 + Math.random() * .8 })
     sfx.ear.copy(p); sfx.right.set(Math.cos(cam.yaw), 0, -Math.sin(cam.yaw))
     heavens.tick(t); heavens.group.position.copy(camera.position)
-    const guardian = zone === 'forest' ? foe() : zone === 'moor' ? haunt() : zone === 'coast' ? beast() : zone === 'ship' && kraken.active && !kraken.dead ? kraken : undefined; hud.tools(kit, buff / BREW.time)
+    const guardian = zone === 'forest' ? foe() : zone === 'moor' ? haunt() : zone === 'coast' ? beast() : zone === 'ship' && kraken.active && !kraken.dead ? kraken : undefined; hud.tools(kit, buff / BREW.time, hero.weapon.magic ? hero.vials : -1)
     hud.update(dt, hero, zone === 'arena' && (boss.active || boss.hp < boss.maxHp) && !boss.dead ? boss : story?.on ? story.bossView : guardian ?? (duel() ? { hp: demon!.hp, maxHp: KING.hp, rage: 1 } : null), growing()); if ((story?.on && story.duel) || duel()) hud.bossName('ราชาปีศาจ'); else if (guardian) hud.bossName(guardian.name, guardian.tint); else if (zone === 'arena') hud.bossName(BOSS_NAME); hud.keys(zone === 'forest' && !told && !lab && !save.king ? falls.length ? forest.keys : save.keys ?? [] : null)
 
     // ---------- กล้อง ----------

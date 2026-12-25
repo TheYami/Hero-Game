@@ -27,6 +27,12 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #hp i { background: linear-gradient(#ff6a7a, #c8243c) }
 #st { width: 82%; height: 9px } #st i { background: linear-gradient(#9cf07a, #3fae46) } #st b { background: #f4ffd8 }
 #st.tired { border-color: #ff7a5a; animation: gasp .45s infinite alternate } #st.tired i { background: linear-gradient(#ffb07a, #d8482a) } #st.deny { animation: deny .12s infinite }
+#mp { width: 52%; height: 9px; display: none } #mp.on { display: block } #mp i { background: linear-gradient(#7ac0ff, #2a62d8) } #mp b { background: #dff0ff } #mp.deny { animation: deny .12s infinite; border-color: #7ac0ff }
+.sk u { position: absolute; right: 4px; bottom: 1px; font: 700 12px 'Mali', sans-serif; text-decoration: none; color: #9ad0ff; text-shadow: 0 1px 2px #000 } .sk.dry { border-color: #4a7ad8; color: #7a9ae0 } .sk.dry svg { opacity: .45 }
+.touch .sk u { left: 0; right: 0; bottom: 3%; text-align: center }
+.im.none { filter: saturate(.2) brightness(.6) }
+#cast { position: absolute; left: 50%; bottom: 31%; width: 220px; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .15s; pointer-events: none } #cast.on { opacity: 1 } #cast span { font-weight: 700; font-size: 15px; color: #ffe2a0; text-shadow: 0 1px 4px #000 }
+#cast i { display: block; height: 9px; margin-top: 3px; border-radius: 6px; border: 2px solid #ffcf7a99; background: linear-gradient(90deg, #ffb050, #ffe9b0) 0 / var(--p, 0%) 100% no-repeat, #0a0818cc }
 #skills.tired .sk { filter: saturate(.25) brightness(.6) }
 @keyframes gasp { to { border-color: #ff7a5a44; box-shadow: 0 0 12px #ff5a3a } }
 @keyframes deny { 25% { transform: translateX(-5px) } 75% { transform: translateX(5px) } }
@@ -69,6 +75,7 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #gear:not(.on) { pointer-events: none }
 #tip .skl { display: grid; grid-template-columns: 30px 1fr auto; gap: 4px 10px; align-items: start; padding: 6px 0 }
 #tip .skl kbd { grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #ffcf7a; color: #2a1408; font: 700 14px 'Mali', sans-serif }
+#tip .skl.mag { grid-template-columns: 30px 1fr } #tip .skl.mag kbd { grid-row: span 3 } #tip .skl.mag em { color: #9ad0ff } #tip .skl.mag small { grid-column: 2 }
 #tip .skl b { font-size: 15px } #tip .skl em { font-style: normal; color: #ffcf7a; font-size: 13px }
 #tip .skl small { grid-column: 2 / 4; color: #fff8e8aa; font-size: 13px; line-height: 1.35 }
 #gear { max-height: 94vh; overflow-y: auto }
@@ -109,7 +116,7 @@ html, body { height: 100%; overflow: hidden; background: #07061a; color: #fff8e8
 #quest span { display: flex; gap: 8px; align-items: center; font-size: 16px }
 
 /* เลเวลกับ EXP ใต้แถบเลือด */
-#hp, #st { transition: width .5s }
+#hp, #st, #mp { transition: width .5s }
 #ember { justify-self: start; display: flex; align-items: center; gap: 8px; margin-top: 2px; font-weight: 700; font-size: 18px; text-shadow: 0 2px 4px #000a; transition: opacity .3s }
 #ember.off { display: none }
 #ember b { padding: 0 10px; border-radius: 99px; background: #120c2acc; border: 2px solid #ffcf7a88; color: #ffe2a0; font-size: 15px }
@@ -338,7 +345,7 @@ html.touch, .touch body { touch-action: none; overscroll-behavior: none; -webkit
 .im[data-act=brew]::after { content: ''; position: absolute; inset: -5px; border-radius: 15px; padding: 3px; background: conic-gradient(#d87aff calc(var(--p, 0) * 360deg), transparent 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0) }
 #ui.scene #items, #ui:has(#shop.on) :is(#items, #skills, #map, #atlas, #prompt, #quest) { opacity: 0 }
 .touch #items { right: 0; bottom: 0; width: 0; height: 0; display: block } .touch .im { position: absolute; pointer-events: auto; touch-action: none; width: calc(48 * var(--u)); height: calc(48 * var(--u)); transform: translate(50%, 50%); bottom: calc(var(--b) + 234 * var(--u)) } .touch .im kbd { display: none }
-.touch .im[data-act=bomb] { right: calc(var(--r) + 40 * var(--u)) } .touch .im[data-act=brew] { right: calc(var(--r) + 98 * var(--u)) } .touch .im[data-act=stone] { right: calc(var(--r) + 156 * var(--u)) }
+.touch .im[data-act=bomb] { right: calc(var(--r) + 40 * var(--u)) } .touch .im[data-act=brew] { right: calc(var(--r) + 98 * var(--u)) } .touch .im[data-act=stone] { right: calc(var(--r) + 156 * var(--u)) } .touch .im[data-act=mana] { right: calc(var(--r) + 214 * var(--u)) }
 .touch #ui:is(.scene, .front) .im, .touch #ui:has(#gear.on) .im { pointer-events: none !important }
 .it > b { position: absolute; right: 4px; top: 1px; font-size: 15px; color: #9ae8ff; text-shadow: 0 0 4px #000, 0 1px 3px #000 }
 

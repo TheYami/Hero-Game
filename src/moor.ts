@@ -156,11 +156,11 @@ export function buildMoor() {
 export type Moor = ReturnType<typeof buildMoor>
 
 /** รูปของเก็บ: คริสตัล ระเบิด ยาพลัง หินกลับกองไฟ */
-export function lootMesh(kind: LootKind | 'flask') {
+export function lootMesh(kind: LootKind | 'flask' | 'mana') {
   const g = new THREE.Group(), add = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0, x = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, 0); o.castShadow = true; g.add(o); return o }, gem = (c: number, e = .6) => new THREE.MeshPhysicalMaterial({ color: c, roughness: .1, clearcoat: 1, flatShading: true, emissive: c, emissiveIntensity: e })
   if (kind === 'crystal') { const m = gem(0x7ae8ff, .5); add(new THREE.OctahedronGeometry(.2).scale(1, 1.8, 1), m); add(new THREE.OctahedronGeometry(.11).scale(1, 1.8, 1), m, -.14, .2).rotation.z = -.4; add(new THREE.OctahedronGeometry(.1).scale(1, 1.8, 1), m, -.16, -.18).rotation.z = .4 }
   else if (kind === 'bomb') { add(new THREE.SphereGeometry(.2, 18, 14), new THREE.MeshStandardMaterial({ color: 0x2a2632, roughness: .35, metalness: .4 })); add(new THREE.CylinderGeometry(.07, .08, .09, 10), new THREE.MeshStandardMaterial({ color: 0xd8a848, metalness: .9, roughness: .3 }), .21); add(new THREE.CylinderGeometry(.014, .014, .14, 6), new THREE.MeshStandardMaterial({ color: 0xe8dcc0 }), .31); add(new THREE.SphereGeometry(.045, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1, .25) }), .39) }
-  else if (kind === 'brew' || kind === 'flask') { add(new THREE.SphereGeometry(.16, 18, 14), gem(kind === 'brew' ? 0xc85aff : 0xff8a2a, .7)); add(new THREE.CylinderGeometry(.05, .07, .2, 12), new THREE.MeshPhysicalMaterial({ color: 0xf0e0ff, transparent: true, opacity: .6 }), .2); add(new THREE.CylinderGeometry(.06, .05, .08, 10), new THREE.MeshStandardMaterial({ color: 0x8a5a34 }), .32) }
+  else if (kind === 'brew' || kind === 'flask' || kind === 'mana') { add(new THREE.SphereGeometry(.16, 18, 14), gem(kind === 'mana' ? 0x3a8aff : kind === 'brew' ? 0xc85aff : 0xff8a2a, .7)); add(new THREE.CylinderGeometry(.05, .07, .2, 12), new THREE.MeshPhysicalMaterial({ color: 0xf0e0ff, transparent: true, opacity: .6 }), .2); add(new THREE.CylinderGeometry(.06, .05, .08, 10), new THREE.MeshStandardMaterial({ color: 0x8a5a34 }), .32) }
   else { add(new THREE.DodecahedronGeometry(.2, 0).scale(1, 1.15, .6), new THREE.MeshStandardMaterial({ color: 0x5a7a70, roughness: .7, flatShading: true })); const r = add(new THREE.TorusGeometry(.09, .022, 6, 20), new THREE.MeshBasicMaterial({ color: new THREE.Color(.5, 2, 1) })); r.position.z = .13 }
   return g
 }

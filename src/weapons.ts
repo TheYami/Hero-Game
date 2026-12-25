@@ -1,10 +1,12 @@
 // อาวุธและสกิล: สกิล Q E R ผูกกับอาวุธที่สวมอยู่ เปลี่ยนอาวุธ = เปลี่ยนท่าฟันและชุดสกิล
 export type SkillKey = 'q' | 'e' | 'r'
-export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri' | 'scythe' | 'crescent' | 'moon' | 'reap' | 'hammer' | 'slap' | 'ripple' | 'ball' | 'harpoon' | 'chain' | 'flurry' | 'whirlpool'
-export interface Skill { name: string; cd: number; /** d = คิดดาเมจตามสเตตัส */ text: string | ((d: (n: number) => number) => string); icon: SkillIcon }
+export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri' | 'scythe' | 'crescent' | 'moon' | 'reap' | 'hammer' | 'slap' | 'ripple' | 'ball' | 'harpoon' | 'chain' | 'flurry' | 'whirlpool' | 'staff' | 'fireball' | 'nova' | 'meteor'
+export interface Skill { name: string; cd: number; text: string; icon: SkillIcon; /** มานาที่ใช้ (สายเวทย์) */ mp?: number; /** เวลาร่าย (วิ) */ chant?: number }
+/** ความเสียหายในคำอธิบายสกิล: % ของพลังโจมตี หรือพลังโจมตีเวทย์ */
+const A = (n: number) => `${n}% ของพลังโจมตี`, M = (n: number) => `${n}% ของพลังโจมตีเวทย์`
 /** ท่าฟัน: ช่วงดาบโดน (hits เป็นสัดส่วนของคลิป วัดจากความเร็วปลายดาบจริง) จบท่าที่ end */
-export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number; /** ความเร็วเฉพาะท่า */ rate?: number; /** คลื่นดาบ: มุมเอียง หรือ 'ground' = คลื่นไถพื้น */ wave?: number | 'ground' }
-export type WeaponId = 'swordShield' | 'greatsword' | 'slimeWhip' | 'moonScythe' | 'slimeHammer' | 'harpoon'
+export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number; /** ความเร็วเฉพาะท่า */ rate?: number; /** คลื่นดาบ: มุมเอียง หรือ 'ground' = คลื่นไถพื้น */ wave?: number | 'ground'; /** ยิงกระสุนเวทย์แทนการฟาด */ bolt?: boolean }
+export type WeaponId = 'swordShield' | 'greatsword' | 'slimeWhip' | 'moonScythe' | 'slimeHammer' | 'harpoon' | 'emberStaff'
 export interface Weapon {
   id: WeaponId | 'dawnblade'; name: string; text: string; icon: SkillIcon
   /** ชิ้นส่วนในโมเดลอัศวินที่โชว์ (ที่เหลือซ่อน) */
@@ -13,11 +15,13 @@ export interface Weapon {
   skills: Record<SkillKey, Skill>
   /** พลังองครักษ์: สัดส่วนดาเมจที่โดนจริง (ตีเบา ๆ ไม่ชะงัก) เลือดที่ได้คืนต่อหนึ่งตัวที่ล้ม และตัวคูณความเร็ววิ่ง */
   ward?: number; leech?: number; run?: number
+  /** สายเวทย์: ดาเมจคิดจากพลังโจมตีเวทย์ สกิลใช้มานา */
+  magic?: boolean
   /** ต้องได้มาก่อนถึงจะมีในกระเป๋า */
   rare?: boolean
 }
 /** ชิ้นส่วนอาวุธทั้งหมดในโมเดล */
-export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade', 'SlimeWhip', 'MoonScythe', 'SlimeHammer', 'Harpoon']
+export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade', 'SlimeWhip', 'MoonScythe', 'SlimeHammer', 'Harpoon', 'EmberStaff']
 
 /** ค่าตัวเลขของสกิลดาบโล่ */
 export const SWORD_SHIELD = {
@@ -57,6 +61,13 @@ export const SPEAR = {
   stabDmg: 24, stabAt: [.12, .25, .38, .51, .7], stabLast: 60, stabR: 1.35,
   poolDmg: 22, poolTicks: 6, poolR: 4, poolRange: 9, poolAt: .5, burstDmg: 85,
 }
+/** ค่าตัวเลขของไม้เท้าถ่านดารา */
+export const STAFF = {
+  boltSpeed: 24, boltRange: 14, boltR: .9,
+  fireDmg: 110, fireR: 2.6, fireSpeed: 18, fireRange: 15,
+  novaDmg: 80, novaR: 4.2,
+  meteors: 8, meteorDmg: 45, meteorR: 2, meteorSpread: 3.6, meteorRange: 13, lastDmg: 120, lastR: 4,
+}
 /** ค่าตัวเลขของดาบรุ่งอรุณ */
 export const DAWN = {
   waveDmg: 100, waveSpeed: 27, waveRange: 13,
@@ -73,9 +84,9 @@ export const DAWNBLADE: Weapon = {
     { clip: 'X_Heavy', hits: [[.4, .56]], end: .78, pitch: .7, dmg: 220, arc: 2.2, rate: 1.75, wave: 'ground' },
   ],
   skills: {
-    q: { name: 'พันดาบแสง', cd: 5, icon: 'volley', text: `เรียกดาบแสง ${DAWN.darts} เล่ม พุ่งหาศัตรูคนละตัว เล่มละ ${DAWN.dartDmg}` },
-    e: { name: 'ฉีกรุ่งอรุณ', cd: 3, icon: 'rift', text: `พุ่งทะลุทุกตัว ดาเมจ ${DAWN.dashDmg} ทิ้งรอยแสงที่ระเบิดตามหลังอีก ${DAWN.riftDmg}` },
-    r: { name: 'ดาบพิพากษา', cd: 11, icon: 'judge', text: `กระโดดขึ้นฟ้า เรียกดาบยักษ์ปักลงพื้น ดาเมจ ${DAWN.judgeDmg} รัศมี ${DAWN.judgeR}` },
+    q: { name: 'พันดาบแสง', cd: 5, icon: 'volley', text: `เรียกดาบแสง ${DAWN.darts} เล่ม พุ่งหาศัตรูคนละตัว สร้างความเสียหายเล่มละ ${A(DAWN.dartDmg)}` },
+    e: { name: 'ฉีกรุ่งอรุณ', cd: 3, icon: 'rift', text: `พุ่งทะลุทุกตัว สร้างความเสียหาย ${A(DAWN.dashDmg)} ทิ้งรอยแสงที่ระเบิดตามหลังอีก ${DAWN.riftDmg}%` },
+    r: { name: 'ดาบพิพากษา', cd: 11, icon: 'judge', text: `กระโดดขึ้นฟ้า เรียกดาบยักษ์ปักลงพื้น สร้างความเสียหาย ${A(DAWN.judgeDmg)} รัศมี ${DAWN.judgeR}` },
   },
 }
 
@@ -90,8 +101,8 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
     ],
     skills: {
       q: { name: 'ยกโล่', cd: 5, icon: 'guard', text: `กันดาเมจได้ 1 ครั้งภายใน ${SWORD_SHIELD.guardTime} วิ` },
-      e: { name: 'พุ่งกระแทกโล่', cd: 8, icon: 'bash', text: d => `พุ่งไปข้างหน้า ดาเมจ ${d(SWORD_SHIELD.bashDmg)} ทำให้บอสเสียท่าที่กำลังง้าง (ยกเว้นตอนลอยหรือคลุ้มคลั่ง) ระหว่างพุ่งไม่โดนดาเมจ` },
-      r: { name: 'กระโดดฟาดพื้น', cd: 20, icon: 'slam', text: d => `กระโดดไปหาเป้าแล้วฟาดลงพื้น ดาเมจ ${d(SWORD_SHIELD.slamDmg)} รอบตัว ร่างแยกในวงแตกหมด ลอยอยู่ไม่โดนดาเมจ` },
+      e: { name: 'พุ่งกระแทกโล่', cd: 8, icon: 'bash', text: `พุ่งไปข้างหน้า สร้างความเสียหาย ${A(SWORD_SHIELD.bashDmg)} ทำให้บอสเสียท่าที่กำลังง้าง (ยกเว้นตอนลอยหรือคลุ้มคลั่ง) ระหว่างพุ่งไม่โดนดาเมจ` },
+      r: { name: 'กระโดดฟาดพื้น', cd: 20, icon: 'slam', text: `กระโดดไปหาเป้าแล้วฟาดลงพื้น สร้างความเสียหาย ${A(SWORD_SHIELD.slamDmg)} รอบตัว ร่างแยกในวงแตกหมด ลอยอยู่ไม่โดนดาเมจ` },
     },
   },
   greatsword: {
@@ -102,9 +113,9 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       { clip: '2H_Melee_Attack_Chop', hits: [[.4, .53]], end: .64, pitch: .7, dmg: 70 },
     ],
     skills: {
-      q: { name: 'หมุนดาบ', cd: 6, icon: 'spin', text: d => `หมุนตัวฟันรอบทิศ 2 รอบ รอบละ ${d(GREATSWORD.spin.dmg)} โดนทุกตัวที่อยู่รอบ ๆ` },
-      e: { name: 'ฟันหนักชาร์จ', cd: 7, icon: 'heavy', text: d => `กดค้างเพื่อง้าง ยิ่งนานยิ่งแรง ${d(GREATSWORD.heavyMin)}–${d(GREATSWORD.heavyTop)} (เต็มที่ ${GREATSWORD.heavyMax} วิ) ปล่อยเพื่อฟาด` },
-      r: { name: 'แทงพุ่ง', cd: 14, icon: 'thrust', text: d => `พุ่งแทงทะลุเป็นแนวยาว ดาเมจ ${d(GREATSWORD.thrustDmg)} ทุกตัวที่ผ่าน ระหว่างพุ่งไม่โดนดาเมจ` },
+      q: { name: 'หมุนดาบ', cd: 6, icon: 'spin', text: `หมุนตัวฟันรอบทิศ 2 รอบ สร้างความเสียหายรอบละ ${A(GREATSWORD.spin.dmg)} โดนทุกตัวที่อยู่รอบ ๆ` },
+      e: { name: 'ฟันหนักชาร์จ', cd: 7, icon: 'heavy', text: `กดค้างเพื่อง้าง ยิ่งนานยิ่งแรง สร้างความเสียหาย ${GREATSWORD.heavyMin}–${A(GREATSWORD.heavyTop)} (เต็มที่ ${GREATSWORD.heavyMax} วิ) ปล่อยเพื่อฟาด` },
+      r: { name: 'แทงพุ่ง', cd: 14, icon: 'thrust', text: `พุ่งแทงทะลุเป็นแนวยาว สร้างความเสียหาย ${A(GREATSWORD.thrustDmg)} ทุกตัวที่ผ่าน ระหว่างพุ่งไม่โดนดาเมจ` },
     },
   },
   slimeWhip: {
@@ -116,9 +127,9 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       { clip: 'X_WhipCrack', hits: [[.4, .56]], end: .78, pitch: 1.1, dmg: 46, reach: 5.3, arc: .6 },
     ],
     skills: {
-      q: { name: 'รัดกระชาก', cd: 7, icon: 'grab', text: d => `รัดเป้าที่ไกลไม่เกิน ${WHIP.grabRange} ดาเมจ ${d(WHIP.grabDmg)} ตัวเล็กโดนดึงมาหา ตัวใหญ่ดึงเราเข้าไป ระหว่างนั้นไม่โดนดาเมจ` },
-      e: { name: 'วงแส้เมือก', cd: 8, icon: 'coil', text: d => `ควงแส้รอบตัว 3 รอบ รอบละ ${d(WHIP.coil.dmg)} กว้างที่สุดในทุกอาวุธ` },
-      r: { name: 'สามธาตุสะบั้น', cd: 18, icon: 'tri', text: d => `ฟาดระเบิดไฟ น้ำแข็ง สายฟ้า ต่อกัน ครั้งละ ${d(WHIP.triDmg)} ใส่เป้าในระยะ ${WHIP.triRange}` },
+      q: { name: 'รัดกระชาก', cd: 7, icon: 'grab', text: `รัดเป้าที่ไกลไม่เกิน ${WHIP.grabRange} สร้างความเสียหาย ${A(WHIP.grabDmg)} ตัวเล็กโดนดึงมาหา ตัวใหญ่ดึงเราเข้าไป ระหว่างนั้นไม่โดนดาเมจ` },
+      e: { name: 'วงแส้เมือก', cd: 8, icon: 'coil', text: `ควงแส้รอบตัว 3 รอบ สร้างความเสียหายรอบละ ${A(WHIP.coil.dmg)} กว้างที่สุดในทุกอาวุธ` },
+      r: { name: 'สามธาตุสะบั้น', cd: 18, icon: 'tri', text: `ฟาดระเบิดไฟ น้ำแข็ง สายฟ้า ต่อกัน สร้างความเสียหายครั้งละ ${A(WHIP.triDmg)} ใส่เป้าในระยะ ${WHIP.triRange}` },
     },
   },
   moonScythe: {
@@ -130,9 +141,9 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       { clip: 'X_Heavy', hits: [[.4, .56]], end: .78, pitch: .7, dmg: 62, arc: 1.9, rate: 1.35 },
     ],
     skills: {
-      q: { name: 'เคียวเหิน', cd: 6, icon: 'crescent', text: d => `ขว้างคมจันทร์ออกไปแล้ววนกลับ โดนได้ทั้งขาไปและขากลับ ครั้งละ ${d(MOON.flyDmg)}` },
-      e: { name: 'วงจันทรา', cd: 9, icon: 'moon', text: d => `เกี่ยวตัวเล็กรอบตัวเข้ามา แล้วหมุนฟัน 2 รอบ รอบละ ${d(MOON.spin.dmg)}` },
-      r: { name: 'เงาจันทร์เก็บเกี่ยว', cd: 18, icon: 'reap', text: d => `เรียกเงาจันทร์ ${MOON.shades} ร่าง พุ่งเกี่ยวตัดศัตรูในระยะ ${MOON.reapRange} จากคนละทิศ ร่างละ ${d(MOON.shadeDmg)} แล้วเกี่ยวพร้อมกันเป็นวงอีก ${d(MOON.reapDmg)}` },
+      q: { name: 'เคียวเหิน', cd: 6, icon: 'crescent', text: `ขว้างคมจันทร์ออกไปแล้ววนกลับ โดนได้ทั้งขาไปและขากลับ สร้างความเสียหายครั้งละ ${A(MOON.flyDmg)}` },
+      e: { name: 'วงจันทรา', cd: 9, icon: 'moon', text: `เกี่ยวตัวเล็กรอบตัวเข้ามา แล้วหมุนฟัน 2 รอบ สร้างความเสียหายรอบละ ${A(MOON.spin.dmg)}` },
+      r: { name: 'เงาจันทร์เก็บเกี่ยว', cd: 18, icon: 'reap', text: `เรียกเงาจันทร์ ${MOON.shades} ร่าง พุ่งเกี่ยวตัดศัตรูในระยะ ${MOON.reapRange} จากคนละทิศ สร้างความเสียหายร่างละ ${A(MOON.shadeDmg)} แล้วเกี่ยวพร้อมกันเป็นวงอีก ${MOON.reapDmg}%` },
     },
   },
   slimeHammer: {
@@ -144,9 +155,9 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       { clip: 'X_Heavy', hits: [[.4, .56]], end: .78, pitch: .6, dmg: 72, arc: 1.5, rate: 1.3 },
     ],
     skills: {
-      q: { name: 'ตบกระดอน', cd: 6, icon: 'slap', text: d => `เหวี่ยงค้อนตบด้านหน้า ดาเมจ ${d(HAMMER.slapDmg)} ตัวเล็กกระเด็นไปไกล` },
-      e: { name: 'พื้นกระเพื่อม', cd: 9, icon: 'ripple', text: d => `ทุบพื้นให้คลื่นวุ้นวิ่งไปข้างหน้า ${HAMMER.rippleAt.length} ลูก ลูกละ ${d(HAMMER.rippleDmg)}` },
-      r: { name: 'ลูกวุ้นยักษ์', cd: 18, icon: 'ball', text: d => `ตีลูกวุ้นยักษ์กลิ้งไปข้างหน้า ชนตัวเล็กติดไปด้วย ดาเมจ ${d(HAMMER.ballDmg)} เจอตัวใหญ่หรือสุดทางแล้วแตก ดาเมจ ${d(HAMMER.popDmg)}` },
+      q: { name: 'ตบกระดอน', cd: 6, icon: 'slap', text: `เหวี่ยงค้อนตบด้านหน้า สร้างความเสียหาย ${A(HAMMER.slapDmg)} ตัวเล็กกระเด็นไปไกล` },
+      e: { name: 'พื้นกระเพื่อม', cd: 9, icon: 'ripple', text: `ทุบพื้นให้คลื่นวุ้นวิ่งไปข้างหน้า ${HAMMER.rippleAt.length} ลูก สร้างความเสียหายลูกละ ${A(HAMMER.rippleDmg)}` },
+      r: { name: 'ลูกวุ้นยักษ์', cd: 18, icon: 'ball', text: `ตีลูกวุ้นยักษ์กลิ้งไปข้างหน้า ชนตัวเล็กติดไปด้วย สร้างความเสียหาย ${A(HAMMER.ballDmg)} เจอตัวใหญ่หรือสุดทางแล้วแตกอีก ${HAMMER.popDmg}%` },
     },
   },
   harpoon: {
@@ -158,15 +169,33 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       { clip: 'X_Thrust', hits: [[.17, .46]], end: .62, pitch: .9, dmg: 58, reach: 4.5, arc: .65, rate: 1.4 },
     ],
     skills: {
-      q: { name: 'ฉมวกโซ่', cd: 6, icon: 'chain', text: d => `ขว้างฉมวกทะลุเป็นแนวไกล ${SPEAR.hookRange} ดาเมจ ${d(SPEAR.hookDmg)} ขากลับลากตัวเล็กมาหา` },
-      e: { name: 'แทงรัว', cd: 8, icon: 'flurry', text: d => `แทงต่อกัน ${SPEAR.stabAt.length} ครั้ง ครั้งละ ${d(SPEAR.stabDmg)} ครั้งสุดท้าย ${d(SPEAR.stabLast)}` },
-      r: { name: 'น้ำวนเรือดำ', cd: 18, icon: 'whirlpool', text: d => `เรียกน้ำวนใส่เป้าในระยะ ${SPEAR.poolRange} ดูดตัวเล็กเข้ากลางวง ดาเมจ ${d(SPEAR.poolDmg)} ${SPEAR.poolTicks} ครั้ง แล้วระเบิดอีก ${d(SPEAR.burstDmg)}` },
+      q: { name: 'ฉมวกโซ่', cd: 6, icon: 'chain', text: `ขว้างฉมวกทะลุเป็นแนวไกล ${SPEAR.hookRange} สร้างความเสียหาย ${A(SPEAR.hookDmg)} ขากลับลากตัวเล็กมาหา` },
+      e: { name: 'แทงรัว', cd: 8, icon: 'flurry', text: `แทงต่อกัน ${SPEAR.stabAt.length} ครั้ง สร้างความเสียหายครั้งละ ${A(SPEAR.stabDmg)} ครั้งสุดท้าย ${SPEAR.stabLast}%` },
+      r: { name: 'น้ำวนเรือดำ', cd: 18, icon: 'whirlpool', text: `เรียกน้ำวนใส่เป้าในระยะ ${SPEAR.poolRange} ดูดตัวเล็กเข้ากลางวง สร้างความเสียหายครั้งละ ${A(SPEAR.poolDmg)} ${SPEAR.poolTicks} ครั้ง แล้วระเบิดอีก ${SPEAR.burstDmg}%` },
+    },
+  },
+  emberStaff: {
+    id: 'emberStaff', name: 'ไม้เท้าถ่านดารา', text: 'ไม้เท้าคดงอที่กอดเศษดาวยังไม่มอด ยิงเวทย์จากระยะไกล', icon: 'staff', rare: true, magic: true,
+    show: ['EmberStaff'], speed: 1.5, reach: STAFF.boltRange, stAttack: 9, idle: '2H_Melee_Idle',
+    combo: [
+      { clip: 'X_Bolt1', hits: [[.3, .36]], end: .62, pitch: 1.5, dmg: 32, bolt: true },
+      { clip: 'X_Bolt2', hits: [[.3, .36]], end: .62, pitch: 1.65, dmg: 32, bolt: true },
+      { clip: 'X_Bolt3', hits: [[.33, .4]], end: .66, pitch: 1.2, dmg: 52, bolt: true, rate: 1.3 },
+    ],
+    skills: {
+      q: { name: 'ลูกไฟ', cd: 3, mp: 22, chant: .6, icon: 'fireball', text: `ยิงลูกไฟที่ระเบิดเป็นวง สร้างความเสียหาย ${M(STAFF.fireDmg)}` },
+      e: { name: 'วงน้ำแข็ง', cd: 8, mp: 28, icon: 'nova', text: `น้ำแข็งแตกรอบตัวทันที สร้างความเสียหาย ${M(STAFF.novaDmg)} ตัวเล็กกระเด็นออกไป` },
+      r: { name: 'ฝนดาวตก', cd: 20, mp: 55, chant: 1.5, icon: 'meteor', text: `เรียกดาวตก ${STAFF.meteors} ลูกใส่เป้า สร้างความเสียหายลูกละ ${M(STAFF.meteorDmg)} แล้วดาวใหญ่ปิดท้ายอีก ${STAFF.lastDmg}%` },
     },
   },
 }
 
 /** ไอคอนสกิลและอาวุธแบบ SVG */
 export const SKILL_SVG: Record<SkillIcon, string> = {
+  staff: '<svg viewBox="0 0 32 32"><path d="M6 29 18 14" stroke="currentColor" stroke-width="3.200" stroke-linecap="round"/><path d="M18 14c-4-6 0-12 6-11s7 9 1 11" stroke="currentColor" stroke-width="2.800" fill="none" stroke-linecap="round"/><path d="M22.500 5.500l2 3-2 3-2-3z" fill="currentColor"/></svg>',
+  fireball: '<svg viewBox="0 0 32 32"><path d="M12 29c-6 0-9-5-8-10 1-4 5-6 6-10 3 2 4 4 4 6 2-2 3-6 7-9 0 5 5 7 4 14-1 6-6 9-13 9z" fill="currentColor"/><path d="M25 3l4-1M27 9l4-1" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" opacity=".7"/></svg>',
+  nova: '<svg viewBox="0 0 32 32"><path d="M16 3v26M4.700 9.500l22.600 13M27.300 9.500l-22.600 13" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/><path d="M12 5l4 4 4-4M12 27l4-4 4 4" stroke="currentColor" stroke-width="2.200" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  meteor: '<svg viewBox="0 0 32 32"><circle cx="10" cy="22" r="7" fill="currentColor"/><path d="M15 14 28 2M18 19 30 9M11 12 18 4" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/></svg>',
   harpoon: '<svg viewBox="0 0 32 32"><path d="M4 28 22 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M29 3 26 14l-3-3-3 5-1-7 5-1z" fill="currentColor"/></svg>',
   chain: '<svg viewBox="0 0 32 32"><path d="M31 9 22 5v8z" fill="currentColor"/><path d="M22 9h-4" stroke="currentColor" stroke-width="2.600"/><rect x="11" y="9" width="8" height="5" rx="2.500" stroke="currentColor" stroke-width="2" fill="none"/><rect x="6" y="14" width="8" height="5" rx="2.500" stroke="currentColor" stroke-width="2" fill="none"/><rect x="1" y="20" width="8" height="5" rx="2.500" stroke="currentColor" stroke-width="2" fill="none"/></svg>',
   flurry: '<svg viewBox="0 0 32 32"><path d="M3 7h16M3 16h20M3 25h16" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/><path d="M19 3l7 4-7 4zM23 12l7 4-7 4zM19 21l7 4-7 4z" fill="currentColor"/></svg>',

@@ -15,14 +15,16 @@ export const KEY_SVG = '<svg viewBox="0 0 32 32"><path d="M5 27 7 11l6 5 3-11 3 
 
 const TOOLS: [Tool, string][] = [['bomb', '2'], ['brew', '3'], ['stone', '4']]
 export class Hud {
-  private hp = $('#hp i'); private hpLag = $('#hp b'); private st = $('#st i'); private stLag = $('#st b'); private sLag = 1; private flask = $('#flask span')
+  private hp = $('#hp i'); private hpLag = $('#hp b'); private st = $('#st i'); private stLag = $('#st b'); private sLag = 1; private mp = $('#mp i'); private mpLag = $('#mp b'); private mLag = 1; private flask = $('#flask span')
   private slow = $('#slow'); private bossBox = $('#boss'); private bossHp = $('#boss i'); private bossLag = $('#boss b')
   private promptEl = $('#prompt'); private bannerEl = $('#banner'); private fadeEl = $('#fade'); private ret = $('#reticle')
   private wide = ''; private lag = 1; private bLag = 1; private promptKey = ''
   private skills = $('#skills'); private gearEl = $('#gear'); private skillWeapon = ''; private wasReady: Record<string, boolean> = {}
   constructor(bossName: string) { $('#boss span').textContent = bossName; this.bindBag() }
   update(dt: number, h: Player, boss: BossView | null, purse = false) {
-    this.purse(dt, purse); const wide = `${h.max.hp}/${h.max.st}`; if (wide !== this.wide) { this.wide = wide; $('#hp').style.width = `${Math.min(100, 62 + (h.max.hp - 100) * .22)}%`; $('#st').style.width = `${Math.min(100, 52 + (h.max.st - 100) * .3)}%` }
+    this.purse(dt, purse); const wide = `${h.max.hp}/${h.max.st}/${h.max.mp}`; if (wide !== this.wide) { this.wide = wide; $('#hp').style.width = `${Math.min(100, 62 + (h.max.hp - 100) * .22)}%`; $('#st').style.width = `${Math.min(100, 52 + (h.max.st - 100) * .3)}%`; $('#mp').style.width = `${Math.min(100, 52 + (h.max.mp - 100) * .3)}%` }
+    const mb = $('#mp'), mp = h.mp / h.max.mp, ch = h.chanting, cast = $('#cast'); mb.classList.toggle('on', !!h.weapon.magic); mb.classList.toggle('deny', h.dry > 0); this.mLag = mp < this.mLag ? Math.max(mp, this.mLag - dt * .5) : mp; this.mp.style.width = `${mp * 100}%`; this.mpLag.style.width = `${this.mLag * 100}%`
+    cast.classList.toggle('on', ch !== null); if (ch !== null) { (cast.lastElementChild as HTMLElement).style.setProperty('--p', `${ch * 100}%`); cast.firstElementChild!.textContent = h.weapon.skills[h.chantK].name }
     const hp = h.hp / h.max.hp; this.lag = hp < this.lag ? Math.max(hp, this.lag - dt * .35) : hp
     this.hp.style.width = `${hp * 100}%`; this.hpLag.style.width = `${this.lag * 100}%`; const st = h.st / h.max.st; this.sLag = st < this.sLag ? Math.max(st, this.sLag - dt * .5) : st; this.st.style.width = `${st * 100}%`; this.stLag.style.width = `${this.sLag * 100}%`; const bar = $('#st'); bar.classList.toggle('tired', h.tired); bar.classList.toggle('deny', h.denied > 0); this.skills.classList.toggle('tired', h.tired)
     this.flask.textContent = String(h.flasks); this.slow.classList.toggle('on', h.slow > 0)
@@ -32,8 +34,8 @@ export class Hud {
   }
   private toolKey = ''
   /** ของใช้: โชว์เฉพาะที่มี · left = เวลาที่ยาพลังยังเหลือ 0..1 */
-  tools(kit: Record<Tool, number>, left: number) {
-    const e = $('#items'), k = TOOLS.map(([t]) => kit[t]).join() + (left > 0); if (k !== this.toolKey) { this.toolKey = k; e.innerHTML = TOOLS.filter(([t]) => kit[t] > 0 || (t === 'brew' && left > 0)).map(([t, n]) => `<div class="im" data-act="${t}"><img src="${this.pics[t] ?? ''}" alt="" draggable="false"><b>${kit[t]}</b><kbd>${n}</kbd></div>`).join('') }
+  tools(kit: Record<Tool, number>, left: number, vials = -1) {
+    const e = $('#items'), k = TOOLS.map(([t]) => kit[t]).join() + (left > 0) + vials; if (k !== this.toolKey) { this.toolKey = k; e.innerHTML = TOOLS.filter(([t]) => kit[t] > 0 || (t === 'brew' && left > 0)).map(([t, n]) => `<div class="im" data-act="${t}"><img src="${this.pics[t] ?? ''}" alt="" draggable="false"><b>${kit[t]}</b><kbd>${n}</kbd></div>`).join('') + (vials < 0 ? '' : `<div class="im${vials ? '' : ' none'}" data-act="mana"><img src="${this.pics.mana ?? ''}" alt="" draggable="false"><b>${vials}</b><kbd>5</kbd></div>`) }
     if (left > 0) e.querySelector<HTMLElement>('[data-act=brew]')?.style.setProperty('--p', String(left))
   }
   /** แถบสกิล: ไอคอนตามอาวุธ คูลดาวน์เป็นเงาหมุนพร้อมตัวเลข */
@@ -41,12 +43,12 @@ export class Hud {
     const keys: SkillKey[] = ['q', 'e', 'r']
     if (this.skillWeapon !== h.weapon.id) {
       this.skillWeapon = h.weapon.id
-      this.skills.innerHTML = keys.map(k => `<div class="sk" data-k="${k}">${SKILL_SVG[h.weapon.skills[k].icon]}<i></i><span></span><kbd>${k.toUpperCase()}</kbd></div>`).join('')
+      this.skills.innerHTML = keys.map(k => `<div class="sk" data-k="${k}">${SKILL_SVG[h.weapon.skills[k].icon]}<i></i><span></span><kbd>${k.toUpperCase()}</kbd>${h.weapon.skills[k].mp ? `<u>${h.weapon.skills[k].mp}</u>` : ''}</div>`).join('')
     }
     for (const k of keys) {
       const el = this.skills.querySelector<HTMLElement>(`[data-k="${k}"]`)!, left = h.cd[k], max = h.cdOf(k), ready = left <= 0
       el.style.setProperty('--p', String(ready ? 0 : left / max)); el.querySelector('span')!.textContent = ready ? '' : String(Math.ceil(left))
-      el.classList.toggle('wait', !ready); el.classList.toggle('on', h.activeSkill === k)
+      el.classList.toggle('wait', !ready); el.classList.toggle('dry', h.mp < (h.weapon.skills[k].mp ?? 0)); el.classList.toggle('on', h.activeSkill === k)
       if (ready && this.wasReady[k] === false) { el.classList.remove('ready'); void el.offsetWidth; el.classList.add('ready') }
       this.wasReady[k] = ready
     }
@@ -77,11 +79,11 @@ export class Hud {
   private sheet(now: Power, then = now, more = '') {
     const zero = derive({}); return `<dl class="sheet">${SHEET.map(([n, f]) => { const b = f(zero), v = f(then); return `<dt>${n}</dt><dd${v !== f(now) ? ' class="new"' : ''}>${b}<i>+ ${v - b}</i></dd>` }).join('')}${more}</dl>`
   }
-  private swings(k: number, w: Weapon) { return `<dt>ดาเมจฟัน</dt><dd class="wide">${w.combo.map(c => Math.round(c.dmg * k)).join(' · ')}</dd>` }
+  private swings(p: Power, w: Weapon) { const k = w.magic ? p.mag : p.atk; return `<dt>ดาเมจฟัน</dt><dd class="wide">${w.combo.map(c => Math.round(c.dmg * k)).join(' · ')}</dd>` }
   private freeTab(h: Player) {
     return `${GROWTH.map(g => `<div class="gr free" style="--c:${g.color}"><b>${g.name}</b><em>${g.gives}</em>
         ${[-10, -1].map(n => `<button data-add="${g.key}:${n}">−${-n}</button>`).join('')}<input type="number" min="0" max="9999" data-k="${g.key}" aria-label="${g.name}" value="${this.build[g.key] ?? 0}">${[1, 10, 100].map(n => `<button data-add="${g.key}:${n}">+${n}</button>`).join('')}</div>`).join('')}
-      <button class="wipe"${spentOf(this.build) ? '' : ' disabled'}>ล้างเป็น 0</button>${this.sheet(h.max, h.max, this.swings(h.max.atk, h.weapon))}`
+      <button class="wipe"${spentOf(this.build) ? '' : ' disabled'}>ล้างเป็น 0</button>${this.sheet(h.max, h.max, this.swings(h.max, h.weapon))}`
   }
   private levelTab(h: Player) {
     if (this.onSet) return this.freeTab(h)
@@ -90,7 +92,7 @@ export class Hud {
     const gear = this.inv.bonus(), now = derive(this.build, gear), then = derive(sum, gear)
     return `<div class="lv"><div><small>เลเวล</small><b>${this.level}</b></div><div class="xp"><small>EXP</small><b>${top ? 'สูงสุด' : `${this.exp} / ${next}`}</b><i style="--p:${top ? 100 : this.exp / next * 100}%"></i></div><div class="${left ? 'pts' : ''}"><small>แต้มเหลือ</small><b>${left}</b></div></div>
       <div class="ro"><div>${GROWTH.map(g => { const v = sum[g.key]!, add = this.plan[g.key] ?? 0; return `<div class="gr" style="--c:${g.color}"><b>${g.name}</b><em>${g.gives}</em>
-        <button data-dn="${g.key}" aria-label="ลด${g.name}"${add ? '' : ' disabled'}>−</button><strong class="${add ? 'up' : ''}">${v}</strong><button data-up="${g.key}" aria-label="เพิ่ม${g.name}"${left > 0 && v < STAT_MAX ? '' : ' disabled'}>+</button></div>` }).join('')}</div>${this.sheet(now, then, this.swings(then.atk, h.weapon))}</div>
+        <button data-dn="${g.key}" aria-label="ลด${g.name}"${add ? '' : ' disabled'}>−</button><strong class="${add ? 'up' : ''}">${v}</strong><button data-up="${g.key}" aria-label="เพิ่ม${g.name}"${left > 0 && v < STAT_MAX ? '' : ' disabled'}>+</button></div>` }).join('')}</div>${this.sheet(now, then, this.swings(then, h.weapon))}</div>
       <button class="ok"${n ? '' : ' disabled'}>ยืนยัน</button>`
   }
   // ---------- ช่องสวมใส่และกระเป๋า ----------
@@ -108,7 +110,7 @@ export class Hud {
   private setNow() { const s = (Object.keys(WARDROBE) as SetId[]).map(id => [id, this.inv.worns(id)] as const).sort((a, b) => b[1] - a[1])[0]; return s[1] > 1 ? this.setBox(s[0]) : '' }
   private gearTab(h: Player) {
     return `<div class="kit"><div class="doll" style="--n:${this.inv.slots.length}">${this.inv.slots.map(s => { const id = this.inv.worn[s.key]; return `<div class="slot" data-slot="${s.key}"><small>${s.name}</small><div class="cell">${id ? this.icon(id) : ''}</div></div>` }).join('')}</div>${this.setNow()}
-      ${this.sheet(h.max, h.max, this.swings(h.max.atk, h.weapon))}
+      ${this.sheet(h.max, h.max, this.swings(h.max, h.weapon))}
       <h3>กระเป๋า</h3><div class="bag">${this.inv.bag.map((id, i) => `<div class="cell" data-cell="${i}">${id ? this.icon(id) : ''}</div>`).join('')}</div></div>`
   }
   private placeOf(e: Element | null): { p: Place; el: HTMLElement } | null {
@@ -153,11 +155,11 @@ export class Hud {
     const it = itemOf(id), worn = 'slot' in at, curId = worn ? null : this.inv.worn[it.slot], cur = curId ? itemOf(curId) : null, h = this.hero!, dif = (v: number, s: string) => worn || Math.abs(v) < 1e-6 ? '' : `<i class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '▲' : '▼'}${s}</i>`
     const own = this.inv.bonusOf(id), had = curId ? this.inv.bonusOf(curId) : {}; let rows = ''
     if (it.weapon) {
-      const w = it.weapon, c = cur?.weapon, base = (id: string, k: 'atk' | 'skill') => h.max[k] - (this.inv.bonusOf(this.inv.worn.weapon!)[k] ?? 0) + (this.inv.bonusOf(id)[k] ?? 0), atk = base(id, 'atk'), sum = (x: Weapon, id: string) => Math.round(x.combo.reduce((s, q) => s + q.dmg, 0) * base(id, 'atk') / x.combo.length), row = (n: string, v: string | number, d: number) => `<dt>${n}</dt><dd>${v}${c ? dif(d, `${+Math.abs(d).toFixed(1)}`) : ''}</dd>`
+      const w = it.weapon, c = cur?.weapon, base = (id: string, k: 'atk' | 'mag') => h.max[k] - (this.inv.bonusOf(this.inv.worn.weapon!)[k] ?? 0) + (this.inv.bonusOf(id)[k] ?? 0), path = (x: Weapon) => x.magic ? 'mag' as const : 'atk' as const, atk = base(id, path(w)), sum = (x: Weapon, id: string) => Math.round(x.combo.reduce((s, q) => s + q.dmg, 0) * base(id, path(x)) / x.combo.length), row = (n: string, v: string | number, d: number) => `<dt>${n}</dt><dd>${v}${c ? dif(d, `${+Math.abs(d).toFixed(1)}`) : ''}</dd>`
       rows = row('ดาเมจเฉลี่ย', sum(w, id), c ? sum(w, id) - sum(c, curId!) : 0) + `<dt>คอมโบ</dt><dd>${w.combo.map(q => Math.round(q.dmg * atk)).join(' · ')}</dd>` + row('ระยะ', w.reach, c ? w.reach - c.reach : 0) + `<dt>สตามินาต่อฟัน</dt><dd>${w.stAttack}</dd>`
-      const d = (n: number) => Math.round(n * base(id, 'skill')); rows = `<dl>${rows}</dl>` + (['q', 'e', 'r'] as SkillKey[]).map(k => { const s = w.skills[k]; return `<div class="skl"><kbd>${finger.on ? SKILL_SVG[s.icon] : k.toUpperCase()}</kbd><b>${s.name}</b><em>${+(s.cd * h.max.cool).toFixed(1)} วิ</em><small>${typeof s.text === 'string' ? s.text : s.text(d)}</small></div>` }).join('')
+      rows = `<dl>${rows}</dl>` + (['q', 'e', 'r'] as SkillKey[]).map(k => { const s = w.skills[k]; return `<div class="skl${s.mp ? ' mag' : ''}"><kbd>${finger.on ? SKILL_SVG[s.icon] : k.toUpperCase()}</kbd><b>${s.name}</b><em>${s.mp ? `มานา ${s.mp} · ` : ''}${s.chant ? `ร่าย ${+(s.chant / h.max.chant).toFixed(1)} วิ · ` : ''}${s.mp ? 'คูลดาวน์ ' : ''}${+(s.cd * h.max.cool).toFixed(1)} วิ</em><small>${s.text}</small></div>` }).join('')
     } else rows = `<dl>${BONUS.filter(b => own[b.key] || had[b.key]).map(b => { const v = own[b.key] ?? 0, d = v - (had[b.key] ?? 0); return `<dt>${b.name}</dt><dd>${v ? b.fmt(v) : '–'}${dif(d, b.fmt(Math.abs(d)).slice(1))}</dd>` }).join('')}</dl>`
-    t.style.setProperty('--a', '#' + it.accent.toString(16).padStart(6, '0')); t.innerHTML = `<header><img src="${this.pic(id)}" alt=""><div><small>${SLOTS.find(s => s.key === it.slot)!.name}${worn ? ' · สวมอยู่' : ''}</small><b>${this.inv.nameOf(id)}</b></div></header>${rows}${it.set ? this.setBox(it.set) : ''}${tap && !(worn && it.weapon) ? `<button>${worn ? 'ถอด' : 'สวมใส่'}</button>` : ''}`
+    t.style.setProperty('--a', '#' + it.accent.toString(16).padStart(6, '0')); t.innerHTML = `<header><img src="${this.pic(id)}" alt=""><div><small>${it.weapon ? it.weapon.magic ? 'อาวุธสายเวทย์' : 'อาวุธสายกายภาพ' : SLOTS.find(s => s.key === it.slot)!.name}${worn ? ' · สวมอยู่' : ''}</small><b>${this.inv.nameOf(id)}</b></div></header>${rows}${it.set ? this.setBox(it.set) : ''}${tap && !(worn && it.weapon) ? `<button>${worn ? 'ถอด' : 'สวมใส่'}</button>` : ''}`
     const r = el.getBoundingClientRect(), g = this.gearEl.getBoundingClientRect(); t.style.right = `${innerWidth - g.left + 12}px`; t.style.top = `${Math.max(12, Math.min(innerHeight - t.offsetHeight - 12, r.top - 20))}px`
   }
   // ---------- EXP และเลเวล ----------

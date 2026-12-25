@@ -1,9 +1,9 @@
 // คีย์บอร์ด เมาส์ และจอย รวมเป็นชุดเดียว
-export type Act = 'jump' | 'roll' | 'attack' | 'use' | 'heal' | 'lock' | 'skillQ' | 'skillE' | 'skillR' | 'bomb' | 'brew' | 'stone'
-// F โต้ตอบ · Q E R สกิลของอาวุธ · 1 ดื่มยา · 2 ระเบิด 3 ยาพลัง 4 หินกลับกองไฟ · Tab ล็อกเป้า
-const KEYS: Record<string, Act> = { Space: 'jump', Enter: 'use', ShiftLeft: 'roll', ShiftRight: 'roll', KeyJ: 'attack', KeyF: 'use', Digit1: 'heal', Numpad1: 'heal', Tab: 'lock', KeyQ: 'skillQ', KeyE: 'skillE', KeyR: 'skillR', Digit2: 'bomb', Numpad2: 'bomb', Digit3: 'brew', Numpad3: 'brew', Digit4: 'stone', Numpad4: 'stone' }
+export type Act = 'jump' | 'roll' | 'attack' | 'use' | 'heal' | 'lock' | 'skillQ' | 'skillE' | 'skillR' | 'bomb' | 'brew' | 'stone' | 'mana'
+// F โต้ตอบ · Q E R สกิลของอาวุธ · 1 ดื่มยา · 2 ระเบิด 3 ยาพลัง 4 หินกลับกองไฟ 5 ยามานา · Tab ล็อกเป้า
+const KEYS: Record<string, Act> = { Space: 'jump', Enter: 'use', ShiftLeft: 'roll', ShiftRight: 'roll', KeyJ: 'attack', KeyF: 'use', Digit1: 'heal', Numpad1: 'heal', Tab: 'lock', KeyQ: 'skillQ', KeyE: 'skillE', KeyR: 'skillR', Digit2: 'bomb', Numpad2: 'bomb', Digit3: 'brew', Numpad3: 'brew', Digit4: 'stone', Numpad4: 'stone', Digit5: 'mana', Numpad5: 'mana' }
 // จอย: A กระโดด B กลิ้ง X ฟัน Y โต้ตอบ LB ยา LT/RT/RB สกิล Q/E/R R3 ล็อก
-const PAD: Partial<Record<number, Act>> = { 0: 'jump', 1: 'roll', 2: 'attack', 3: 'use', 4: 'heal', 6: 'skillQ', 7: 'skillE', 5: 'skillR', 11: 'lock', 14: 'bomb', 15: 'brew', 12: 'stone' }
+const PAD: Partial<Record<number, Act>> = { 0: 'jump', 1: 'roll', 2: 'attack', 3: 'use', 4: 'heal', 6: 'skillQ', 7: 'skillE', 5: 'skillR', 11: 'lock', 14: 'bomb', 15: 'brew', 12: 'stone', 13: 'mana' }
 const down = new Set<string>(), pressed = new Map<Act, number>()
 // กันปุ่มค้าง: บางครั้งเบราว์เซอร์ไม่ส่ง keyup มา (โฟกัสหลุด เมนูเด้ง สลับภาษา)
 // ปุ่มที่กดล่าสุดจะส่งสัญญาณซ้ำเองตลอดที่ค้างอยู่ ถ้าเงียบไปแปลว่าปล่อยแล้ว

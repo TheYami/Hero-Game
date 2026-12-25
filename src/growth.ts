@@ -6,8 +6,8 @@ import { softDot } from './look.ts'
 export type StatKey = 'str' | 'agi' | 'vit' | 'int' | 'dex' | 'luk'
 /** แต้มที่อัพแล้วของแต่ละค่า */
 export type Build = Partial<Record<StatKey, number>>
-/** ค่าที่ใช้จริงหลังคิดแต้ม · atk/skill = ตัวคูณดาเมจฟัน/สกิล, cool = ตัวคูณคูลดาวน์ */
-export interface Power { hp: number; st: number; atk: number; skill: number; cool: number; heal: number; flasks: number; /** สัดส่วนดาเมจที่กันได้ */ def: number; /** ตัวคูณ EXP ที่ได้ */ find: number; regen: number; dodge: number; soul: number; mend: number; last: number; /** ตัวคูณความเร็วฟัน */ haste: number; /** ตัวคูณสตามินาที่ใช้ */ thrift: number; /** โอกาสคริติคอล 0..1 */ crit: number }
+/** ค่าที่ใช้จริงหลังคิดแต้ม · atk/mag = ตัวคูณดาเมจ (ทั้งฟันและสกิล) ของอาวุธสายกายภาพ/สายเวทย์, cool = ตัวคูณคูลดาวน์ */
+export interface Power { hp: number; st: number; atk: number; /** ตัวคูณดาเมจอาวุธเวทย์ */ mag: number; /** มานา ความเร็วร่าย จำนวนยามานา */ mp: number; chant: number; vials: number; cool: number; heal: number; flasks: number; /** สัดส่วนดาเมจที่กันได้ */ def: number; /** ตัวคูณ EXP ที่ได้ */ find: number; regen: number; dodge: number; soul: number; mend: number; last: number; /** ตัวคูณความเร็วฟัน */ haste: number; /** ตัวคูณสตามินาที่ใช้ */ thrift: number; /** โอกาสคริติคอล 0..1 */ crit: number }
 
 /** อัพได้สูงสุดค่าละกี่แต้ม และแต้มที่เริ่มได้ผลครึ่งเดียว */
 export const STAT_MAX = 30, STAT_SOFT = 15
@@ -16,8 +16,8 @@ export const derive = (b: Build, g: Bonus = {}): Power => {
   const n = (k: StatKey) => b[k] ?? 0
   return {
     hp: Math.round(100 + curve(n('vit'), 8)) + (g.hp ?? 0), st: Math.round(100 + curve(n('vit'), 3)) + (g.st ?? 0),
-    atk: 1 + curve(n('str'), .05) + (g.atk ?? 0), skill: 1 + curve(n('int'), .06) + (g.skill ?? 0), cool: Math.max(.05, 1 - n('dex') * .01 - (g.cool ?? 0)),
-    heal: Math.round(45 + curve(n('vit'), 3)) + (g.heal ?? 0), flasks: 3 + Math.min(4, Math.floor(n('int') / 5)) + (g.flask ?? 0), def: g.def ?? 0, find: 1 + (g.find ?? 0),
+    atk: 1 + curve(n('str'), .05) + (g.atk ?? 0), mag: 1 + curve(n('int'), .06) + (g.mag ?? 0), mp: Math.round(100 + curve(n('int'), 4)), chant: 1 + curve(n('dex'), .025), vials: 3 + Math.min(4, Math.floor(n('int') / 5)), cool: Math.max(.05, 1 - n('dex') * .01 - (g.cool ?? 0)),
+    heal: Math.round(45 + curve(n('vit'), 3)) + (g.heal ?? 0), flasks: 3 + Math.min(4, Math.floor(n('vit') / 5)) + (g.flask ?? 0), def: g.def ?? 0, find: 1 + (g.find ?? 0),
     regen: 1 + curve(n('agi'), .02) + (g.regen ?? 0), dodge: g.dodge ?? 0, soul: 1 + curve(n('luk'), .02) + (g.soul ?? 0), mend: g.mend ?? 0, last: g.last ?? 0,
     haste: 1 + curve(n('agi'), .012), thrift: 1 - curve(n('dex'), .008), crit: .05 + curve(n('luk'), .01),
   }
@@ -26,16 +26,16 @@ export const derive = (b: Build, g: Bonus = {}): Power => {
 export const GROWTH: { key: StatKey; name: string; color: string; gives: string }[] = [
   { key: 'str', name: 'STR', color: '#ff9a5a', gives: 'พลังโจมตี' },
   { key: 'agi', name: 'AGI', color: '#8ae06a', gives: 'ความเร็วฟัน · สตามินาฟื้น' },
-  { key: 'vit', name: 'VIT', color: '#ff6a7a', gives: 'เลือด · สตามินา · ยาฟื้น' },
-  { key: 'int', name: 'INT', color: '#9ab4ff', gives: 'พลังสกิล · จำนวนยา' },
-  { key: 'dex', name: 'DEX', color: '#6ae0d8', gives: 'ความไวสกิล · ประหยัดแรง' },
+  { key: 'vit', name: 'VIT', color: '#ff6a7a', gives: 'เลือด · สตามินา · ยา' },
+  { key: 'int', name: 'INT', color: '#9ab4ff', gives: 'โจมตีเวทย์ · มานา' },
+  { key: 'dex', name: 'DEX', color: '#6ae0d8', gives: 'ร่ายเร็ว · ความไวสกิล' },
   { key: 'luk', name: 'LUK', color: '#ffd84a', gives: 'คริติคอล · โบนัส soul' },
 ]
 /** ค่าพลังที่โชว์ในหน้าสเตตัสและอุปกรณ์ เป็นตัวเลขล้วน (พลังโจมตี 100 = ดาเมจตามอาวุธ) */
 export const SHEET: [string, (p: Power) => number][] = [
-  ['เลือด', p => p.hp], ['สตามินา', p => p.st], ['พลังโจมตี', p => Math.round(p.atk * 100)], ['พลังสกิล', p => Math.round(p.skill * 100)], ['ป้องกัน', p => Math.round(p.def * 100)],
-  ['ความเร็วฟัน', p => Math.round(p.haste * 100)], ['คริติคอล', p => Math.round(p.crit * 100)], ['ความไวสกิล', p => Math.round((1 - p.cool) * 100)], ['สตามินาฟื้น', p => Math.round(p.regen * 100)], ['ประหยัดแรง', p => Math.round((1 - p.thrift) * 100)],
-  ['ยาฟื้น', p => p.heal], ['จำนวนยา', p => p.flasks], ['โบนัส EXP', p => Math.round((p.find - 1) * 100)], ['โบนัส soul', p => Math.round((p.soul - 1) * 100)],
+  ['เลือด', p => p.hp], ['สตามินา', p => p.st], ['พลังโจมตี', p => Math.round(p.atk * 100)], ['โจมตีเวทย์', p => Math.round(p.mag * 100)], ['มานา', p => p.mp], ['ป้องกัน', p => Math.round(p.def * 100)],
+  ['ความเร็วฟัน', p => Math.round(p.haste * 100)], ['คริติคอล', p => Math.round(p.crit * 100)], ['ความเร็วร่าย', p => Math.round(p.chant * 100)], ['ความไวสกิล', p => Math.round((1 - p.cool) * 100)], ['สตามินาฟื้น', p => Math.round(p.regen * 100)], ['ประหยัดแรง', p => Math.round((1 - p.thrift) * 100)],
+  ['ยาฟื้น', p => p.heal], ['จำนวนยา', p => p.flasks], ['ยามานา', p => p.vials], ['โบนัส EXP', p => Math.round((p.find - 1) * 100)], ['โบนัส soul', p => Math.round((p.soul - 1) * 100)],
 ]
 /** แต้มที่ได้ต่อหนึ่งเลเวล */
 export const POINTS = 3

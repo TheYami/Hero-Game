@@ -5,12 +5,12 @@ import { DAWNBLADE, WEAPONS, type Weapon, type WeaponId } from './weapons.ts'
 export type Slot = 'weapon' | 'helm' | 'armor' | 'cape' | 'charm'
 export type Piece = Exclude<Slot, 'weapon' | 'charm'>
 export const SLOTS: { key: Slot; name: string; /** ถอดเปล่าได้ */ bare: boolean }[] = [{ key: 'weapon', name: 'อาวุธ', bare: false }, { key: 'helm', name: 'หมวก', bare: true }, { key: 'armor', name: 'เกราะ', bare: false }, { key: 'cape', name: 'ผ้าคลุม', bare: true }, { key: 'charm', name: 'เครื่องราง', bare: true }]
-/** ค่าที่ของให้ · def atk skill cool find เป็นสัดส่วน (.05 = 5 แต้มบนหน้าจอ) */
-export interface Bonus { def?: number; hp?: number; st?: number; atk?: number; skill?: number; cool?: number; heal?: number; find?: number; /** ขวดยาที่ซื้อเพิ่ม */ flask?: number; /** ของเครื่องราง: สตามินาฟื้นไว กลิ้งอมตะนานขึ้น (วิ) soul เลือดฟื้นต่อวิ รอดตายกี่ครั้งต่อการพัก */ regen?: number; dodge?: number; soul?: number; mend?: number; last?: number }
+/** ค่าที่ของให้ · def atk mag cool find เป็นสัดส่วน (.05 = 5 แต้มบนหน้าจอ) */
+export interface Bonus { def?: number; hp?: number; st?: number; atk?: number; mag?: number; cool?: number; heal?: number; find?: number; /** ขวดยาที่ซื้อเพิ่ม */ flask?: number; /** ของเครื่องราง: สตามินาฟื้นไว กลิ้งอมตะนานขึ้น (วิ) soul เลือดฟื้นต่อวิ รอดตายกี่ครั้งต่อการพัก */ regen?: number; dodge?: number; soul?: number; mend?: number; last?: number }
 const pts = (v: number) => `+${Math.round(v * 100)}`, num = (v: number) => `+${v}`
 export const BONUS: { key: keyof Bonus; name: string; fmt: (v: number) => string }[] = [
   { key: 'def', name: 'ป้องกัน', fmt: pts }, { key: 'hp', name: 'เลือด', fmt: num }, { key: 'st', name: 'สตามินา', fmt: num }, { key: 'atk', name: 'พลังโจมตี', fmt: pts },
-  { key: 'skill', name: 'พลังสกิล', fmt: pts }, { key: 'cool', name: 'ความไวสกิล', fmt: pts }, { key: 'heal', name: 'ยาฟื้น', fmt: num }, { key: 'find', name: 'โบนัส EXP', fmt: pts },
+  { key: 'mag', name: 'พลังโจมตีเวทย์', fmt: pts }, { key: 'cool', name: 'ความไวสกิล', fmt: pts }, { key: 'heal', name: 'ยาฟื้น', fmt: num }, { key: 'find', name: 'โบนัส EXP', fmt: pts },
   { key: 'regen', name: 'สตามินาฟื้นไว', fmt: pts }, { key: 'dodge', name: 'ระยะหลบตอนกลิ้ง', fmt: pts }, { key: 'soul', name: 'โบนัส soul', fmt: pts }, { key: 'mend', name: 'เลือดฟื้นต่อวิ', fmt: num }, { key: 'last', name: 'รอดตายต่อการพัก', fmt: v => `${v} ครั้ง` },
 ]
 /** ชุดและอาวุธทั้งหมด รวมของในบทเปิดเรื่องที่ใส่เองได้เฉพาะห้องทดสอบ */
@@ -22,25 +22,25 @@ const SETS: Record<SetId, Record<Piece, Bonus>> = {
   wanderer: { helm: { def: .02 }, armor: { def: .05, st: 5 }, cape: { st: 5 } },
   shadow: { helm: { def: .02, atk: .05 }, armor: { def: .05, atk: .08 }, cape: { st: 20, cool: .04 } },
   holy: { helm: { def: .04, hp: 10 }, armor: { def: .12, hp: 20 }, cape: { heal: 12, hp: 5 } },
-  ember: { helm: { def: .03, skill: .06 }, armor: { def: .08, skill: .1 }, cape: { find: .2 } },
+  ember: { helm: { def: .03, mag: .06 }, armor: { def: .08, mag: .1 }, cape: { find: .2 } },
   mist: { helm: { atk: .04, find: .05 }, armor: { def: .09, st: 15 }, cape: { cool: .06, st: 10 } },
   slime: { helm: { def: .02, hp: 8 }, armor: { def: .06, hp: 18 }, cape: { st: 12, heal: 5 } },
-  tide: { helm: { def: .03, atk: .04 }, armor: { def: .1, hp: 12, skill: .06 }, cape: { cool: .08, st: 8 } },
+  tide: { helm: { def: .03, atk: .04 }, armor: { def: .1, hp: 12, atk: .06 }, cape: { cool: .08, st: 8 } },
   royal: { helm: { def: .06, hp: 20 }, armor: { def: .16, hp: 40 }, cape: { st: 20, cool: .06 } },
 }
 /** ตีบวกได้สูงสุด และค่าที่เพิ่มต่อหนึ่งขั้นของแต่ละช่อง */
-export const PLUS_MAX = 3, PLUS: Record<Slot, Bonus> = { weapon: { atk: .12, skill: .12 }, helm: { def: .01, hp: 4 }, armor: { def: .02, hp: 6 }, cape: { st: 5, hp: 4 }, charm: {} }
+export const PLUS_MAX = 3, PLUS: Record<Slot, Bonus> = { weapon: { atk: .12, mag: .12 }, helm: { def: .01, hp: 4 }, armor: { def: .02, hp: 6 }, cape: { st: 5, hp: 4 }, charm: {} }
 /** ผลเมื่อสวมหมวก เกราะ ผ้าคลุมครบชุด · v = [ค่าปกติ, ค่าเมื่อถืออาวุธคู่ชุด] ตัวผลอยู่ใน player.ts */
 export interface SetFx { name: string; arm: ArmId; v: [number, number]; text: (v: number) => string; bonus?: (v: number) => Bonus }
 export const SET_FX: Record<SetId, SetFx> = {
   wanderer: { name: 'เถ้าไม่มอด', arm: 'swordShield', v: [25, 45], text: v => `เลือดเหลือไม่ถึงหนึ่งในสาม พลังโจมตี +${v}` },
   shadow: { name: 'เงาสังหาร', arm: 'greatsword', v: [60, 100], text: v => `กลิ้งแล้วฟันครั้งแรก พลังโจมตี +${v}` },
   holy: { name: 'แสงคุ้มครอง', arm: 'swordShield', v: [25, 15], text: v => `แสงกันดาเมจให้ 1 ครั้ง ทุก ${v} วิ` },
-  ember: { name: 'ไฟลาม', arm: 'greatsword', v: [45, 80], text: v => `โจมตีโดนครบ 5 ครั้ง ไฟระเบิดรอบเป้า ดาเมจ ${v}` },
+  ember: { name: 'ไฟลาม', arm: 'emberStaff', v: [45, 80], text: v => `โจมตีโดนครบ 5 ครั้ง ไฟระเบิดรอบเป้า ดาเมจ ${v}` },
   mist: { name: 'ร่างหมอก', arm: 'moonScythe', v: [30, 50], text: v => `กลิ้งแล้วทิ้งร่างหมอกที่ระเบิด ดาเมจ ${v}` },
   slime: { name: 'เมือกสะท้อน', arm: 'slimeHammer', v: [50, 90], text: v => `โดนตีแล้วเมือกระเบิดรอบตัว ดาเมจ ${v} เดินบนเมือกไม่ช้า` },
   tide: { name: 'คลื่นไร้เงา', arm: 'harpoon', v: [35, 60], text: v => `ใช้สกิลแล้วคลื่นซัดรอบตัว ดาเมจ ${v}` },
-  royal: { name: 'องครักษ์รุ่งอรุณ', arm: 'dawnblade', v: [20, 35], text: v => `พลังโจมตีและพลังสกิล +${v}`, bonus: v => ({ atk: v / 100, skill: v / 100 }) },
+  royal: { name: 'องครักษ์รุ่งอรุณ', arm: 'dawnblade', v: [20, 35], text: v => `พลังโจมตีและพลังโจมตีเวทย์ +${v}`, bonus: v => ({ atk: v / 100, mag: v / 100 }) },
 }
 /** เครื่องราง: สวมได้หนึ่งชิ้น เปิดให้ใช้เมื่อถึงเมืองท่า (save.charms) */
 export type CharmId = 'dew' | 'fang' | 'eye' | 'bell' | 'heart' | 'feather'
@@ -50,7 +50,7 @@ export const CHARMS: Record<CharmId, { name: string; accent: number; bonus: Bonu
 }
 export interface Item { id: string; slot: Slot; name: string; accent: number; set?: SetId; weapon?: Weapon; bonus: Bonus }
 export const ITEMS: Record<string, Item> = {}
-for (const w of Object.values(ARMORY)) ITEMS[w.id] = { id: w.id, slot: 'weapon', name: w.name, accent: w.id === 'swordShield' ? 0xffa860 : w.id === 'slimeWhip' ? 0xff7ac8 : w.id === 'moonScythe' ? 0x8ad4ff : w.id === 'slimeHammer' ? 0x8ae85a : w.id === 'harpoon' ? 0x5ae0d0 : w.id === 'dawnblade' ? 0xffc65a : 0xb8c8e8, weapon: w, bonus: {} }
+for (const w of Object.values(ARMORY)) ITEMS[w.id] = { id: w.id, slot: 'weapon', name: w.name, accent: w.id === 'swordShield' ? 0xffa860 : w.id === 'slimeWhip' ? 0xff7ac8 : w.id === 'moonScythe' ? 0x8ad4ff : w.id === 'slimeHammer' ? 0x8ae85a : w.id === 'harpoon' ? 0x5ae0d0 : w.id === 'emberStaff' ? 0xff9a4a : w.id === 'dawnblade' ? 0xffc65a : 0xb8c8e8, weapon: w, bonus: {} }
 for (const o of Object.values(WARDROBE)) for (const s of SLOTS) if (s.key !== 'weapon' && s.key !== 'charm') ITEMS[`${o.id}.${s.key}`] = { id: `${o.id}.${s.key}`, slot: s.key, name: s.name + o.name, accent: o.accent, set: o.id, bonus: SETS[o.id][s.key] }
 for (const [k, c] of Object.entries(CHARMS)) ITEMS[`charm.${k}`] = { id: `charm.${k}`, slot: 'charm', name: c.name, accent: c.accent, bonus: c.bonus }
 /** ของแต่ละอันในกระเป๋ามีรหัสของตัวเอง: 'mist.helm' อันแรก 'mist.helm#2' อันที่สอง ตีบวกแยกกัน */
