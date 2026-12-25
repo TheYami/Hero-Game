@@ -4,6 +4,7 @@
 // เลือดเหลือ 20%: คลุ้มคลั่ง เปลี่ยนสีทุก 2 ท่า แดง=เมือกไฟ ฟ้า=พื้นลื่น เหลือง=เมือกช็อต · กระโดดทับ 5 รอบ · บอลติดพื้นแล้วระเบิด
 import * as THREE from 'three'
 import { ARENA_R } from './arena.ts'
+import { Hop } from './gait.ts'
 import { softDot, starTex } from './look.ts'
 import type { Player } from './player.ts'
 import type { SfxName } from './sfx.ts'
@@ -143,7 +144,7 @@ export class KingSlime {
   onSfx: (n: SfxName, at: THREE.Vector3, vol?: number, pitch?: number) => void = () => {}
   private body: THREE.Group; private mat = slimeMat(); private miniMat = slimeMat(); private ballMat = slimeMat(0, .42); private redMat = slimeMat(1, .42)
   private shadow: THREE.Mesh; private ring: THREE.Mesh
-  private size = 1; private sq = new THREE.Vector2(1, 1); private yaw = 0; private y = 0; private flash = 0
+  private hop = new Hop(.5, .95, .3); private size = 1; private sq = new THREE.Vector2(1, 1); private yaw = 0; private y = 0; private flash = 0
   private co?: Co; private wait = 0; private dt = 0; private t = 0
   private splits = 0; private minis: Mini[] = []; private balls: Ball[] = []; private puddles: Puddle[] = []; private effects: Fx[] = []
   private lastSwing = -1; private lastBash = -1; private moving = false
@@ -164,6 +165,7 @@ export class KingSlime {
   private el: Element = 'fire'; private turns = 0; private last?: Move; private burnT = 0
   private get hue() { return ELEMENTS[this.el].c }
   constructor(private hero: Player) {
+    this.hop.onLand = () => { this.sfx('plop', this.pos, .9, .7); impact.dust(this.pos, 14, 4.5, .8); this.onShake(.14) }
     this.body = slimeBody(this.mat.m, true); this.root.add(this.body)
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false })); this.shadow.rotation.x = -Math.PI / 2
     this.ring = new THREE.Mesh(new THREE.CircleGeometry(1, 72), dangerMat()); this.ring.rotation.x = -Math.PI / 2; this.ring.visible = false
@@ -224,11 +226,12 @@ export class KingSlime {
       this.wait -= dt
       while (this.co && this.wait <= 0) { const r = this.co.next(); if (r.done) { this.co = undefined; break } if (r.value <= 0) { this.wait = 0; break } this.wait = r.value }
     }
+    this.hop.tick(dt)
     // หันหน้าและเด้งดึ๋งตามจังหวะหายใจ
     const breathe = 1 + Math.sin(this.t * 3.2) * .03, s = BOSS.radius * this.size
-    this.body.scale.set(s * this.sq.x * breathe, s * this.sq.y / breathe, s * this.sq.x * breathe)
+    this.body.scale.set(s * this.sq.x * breathe, s * this.sq.y * this.hop.sq / breathe, s * this.sq.x * breathe)
     this.sq.lerp(new THREE.Vector2(1, 1), 1 - Math.pow(.02, dt))
-    this.body.rotation.y = this.yaw + this.twist; this.body.rotation.x = this.lean + this.rollA; this.body.position.y = this.y
+    this.body.rotation.y = this.yaw + this.twist; this.body.rotation.x = this.lean + this.rollA + this.hop.lean * .7; this.body.position.y = this.y + this.hop.y
     if (this.rollA) { // กลิ้งรอบกลางตัว ไม่ใช่รอบฐาน
       const c = s * .55, sn = Math.sin(this.rollA) * c; this.ballK = Math.min(1, this.ballK + dt * 7); this.body.position.set(-Math.sin(this.yaw) * sn, this.y + c * (1 - Math.cos(this.rollA)) + s * .45 * this.ballK, -Math.cos(this.yaw) * sn)
     } else { this.body.position.z = 0; this.ballK = 0 }
@@ -254,7 +257,7 @@ export class KingSlime {
       ;(this.glint.material as THREE.SpriteMaterial).rotation = k * 1.2
     }
     this.shadow.visible = this.root.visible && this.active; this.shadow.position.set(this.pos.x, .04, this.pos.z)
-    const sh = s * 1.1 / (1 + this.y * .08); this.shadow.scale.setScalar(sh); (this.shadow.material as THREE.MeshBasicMaterial).opacity = .4 / (1 + this.y * .1)
+    const sh = s * 1.1 / (1 + this.y * .08); this.shadow.scale.setScalar(sh / (1 + this.hop.y * .15)); (this.shadow.material as THREE.MeshBasicMaterial).opacity = .4 / (1 + this.y * .1)
     // กันผู้เล่นทะลุตัวบอส
     const hp = this.hero.root.position
     if (this.root.visible && !this.airborne && this.active) { const dx = hp.x - this.pos.x, dz = hp.z - this.pos.z, d = Math.hypot(dx, dz) || 1e-3, R = this.hitR * .92 + .35; if (d < R && hp.y < this.y + s * 1.4) { hp.x = this.pos.x + dx / d * R; hp.z = this.pos.z + dz / d * R } }
@@ -349,7 +352,7 @@ export class KingSlime {
       const m = this.pick(); yield* this.perform(m)
       // คลุ้มคลั่ง: ต่อท่าที่สองทันทีโดยไม่พัก (ยกเว้นหลังลูกบอลเด้ง ซึ่งบอสมึนอยู่)
       if (this.hp > 0 && m !== 'roll' && (this.rage ? m === 'crown' || Math.random() < .65 : ratio < BOSS.comboAt && m !== 'crown' && Math.random() < .4)) yield* this.perform(({ crown: 'arms', arms: 'blades', wave: 'jump', jump: 'thorns', spit: 'roll', blades: 'jump', thorns: 'arms', storm: 'wave' } as const)[m], true)
-      yield (this.rage ? .25 : ratio < BOSS.comboAt ? .55 : .8) + Math.random() * (this.rage ? .25 : .35) // ช่วงให้ผู้เล่นสวนกลับ
+      yield* this.over((this.rage ? .25 : ratio < BOSS.comboAt ? .55 : .8) + Math.random() * (this.rage ? .25 : .35), () => { this.turn(this.angleToHero(), 2.5); if (this.distToHero() > this.hitR + 4.5) this.lurch(4.5) }) // ช่วงให้ผู้เล่นสวนกลับ
     }
   }
   /** สุ่มท่าตามระยะ ไม่ใช้ท่าเดิมซ้ำติดกัน */
@@ -363,6 +366,8 @@ export class KingSlime {
     this.last = m
     return this.act(m === 'roll' ? this.rollBall() : m === 'arms' ? this.arms() : m === 'wave' ? this.wave(this.rage ? 4 : 3) : m === 'crown' ? this.throwCrown() : m === 'blades' ? this.blades() : m === 'thorns' ? this.thorns() : m === 'storm' ? this.storm() : m === 'jump' ? this.jump(this.rage ? chained ? 2 : 5 : 1) : this.spit(this.rage ? 'red' : 'normal'))
   }
+  /** กระดึ๊บเข้าหา: ย่อ เด้งลอย ลงแผละ */
+  private lurch(v: number) { this.pos.addScaledVector(this.fwd, v * this.hop.go() * this.dt); this.clampArena(this.pos, this.hitR) }
   private distToHero() { return Math.hypot(this.hero.root.position.x - this.pos.x, this.hero.root.position.z - this.pos.z) }
   private angleToHero() { return Math.atan2(this.hero.root.position.x - this.pos.x, this.hero.root.position.z - this.pos.z) }
   private turn(to: number, rate: number) { let d = to - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, rate * this.dt) }
@@ -425,8 +430,8 @@ export class KingSlime {
 
   /** แขนเมือกฟาด: กวาดซ้าย กวาดขวา แล้วยกค้างทุบ จังหวะสุดท้ายช้ากว่าที่คิด */
   private *arms(): Co {
-    const s = () => BOSS.radius * this.size, root = () => this.pos.clone().setY(this.y + s() * .52), L = BOSS.armLen
-    const chase = (v: number) => { this.turn(this.angleToHero(), 9); if (this.distToHero() > 5) { this.pos.addScaledVector(this.fwd, v * this.dt); this.clampArena(this.pos, this.hitR) } }
+    const s = () => BOSS.radius * this.size, root = () => this.pos.clone().setY(this.y + this.hop.y + s() * .52), L = BOSS.armLen
+    const chase = (v: number) => { this.turn(this.angleToHero(), 9); if (this.distToHero() > 5) this.lurch(v) }
     for (let n = 0; n < 2; n++) {
       const side = n ? -1 : 1, wide = 1.95; this.sfx('huff', this.pos, .9, n ? 1.2 : 1)
       yield* this.over((n ? .42 : .7) / this.pace, k => { chase(8); const e = 1 - (1 - k) ** 2; this.arm.pose(root(), this.yaw + side * wide * e, .28 * e, L * .72 * e, side * .5 * e, .2); this.lean = -.12 * k; this.sq.set(1 - k * .05, 1 + k * .08) })

@@ -10,7 +10,7 @@ import { buildKingdom, PYRE } from './kingdom.ts'
 import { Story, type Chapter } from './story.ts'
 import { ARENA_SPAWN, buildArena, GATE } from './arena.ts'
 import { BOSS, BOSS_NAME, KingSlime } from './boss.ts'
-import { Cinders, LEVEL_MAX, needOf, POINTS, soulOf, spentOf, type Build, type StatKey } from './growth.ts'
+import { Cinders, LEVEL_MAX, needOf, outdated, POINTS, soulOf, spentOf, type Build, type StatKey } from './growth.ts'
 import { Horde, RUINS } from './horde.ts'
 import { Hud, KEY_SVG } from './hud.ts'
 import { CHARMS, Inventory, ITEMS, itemOf, kindOf, type CharmId, type SetId } from './gear.ts'
@@ -27,7 +27,7 @@ import { OUTFITS, ROYAL, type OutfitId } from './outfit.ts'
 import { Player } from './player.ts'
 import { Sfx } from './sfx.ts'
 import { buildWorld, DOOR_Z, FIRE, relic } from './world.ts'
-import { DAWNBLADE, WEAPONS, type WeaponId } from './weapons.ts'
+import { DAWNBLADE, MOON, WEAPONS, type WeaponId } from './weapons.ts'
 import { divine } from './divine.ts'
 import type { Element } from './boss.ts'
 import { Brood } from './brood.ts'
@@ -43,7 +43,7 @@ import { buildMoor, DEN, FOG_GATE, LAMP_AT, LAMPS, lootMesh, MOOR_EXIT, MOOR_IN,
 import { Orbs, Phantoms } from './phantoms.ts'
 import { Crow, HAUNT, Keeper, Lantern, type HauntId } from './fogfoes.ts'
 import { Lamps } from './lamps.ts'
-import { BREW, Gadgets } from './gadgets.ts'
+import { BREW, Gadgets, moonScythe } from './gadgets.ts'
 import { Shop } from './shop.ts'
 import { PORTFOLK, TOWNSFOLK, type WoodFolk } from './tale.ts'
 import { buildPort, LIGHTHOUSE, PIER_END, PORT_EAST, PORT_FIRE, PORT_IN, PORT_SHOPS, portFront, portMap, type PortShop } from './port.ts'
@@ -401,7 +401,8 @@ async function start() {
     else yield* say(save.king ? 'ถึงท่าเรือแล้ว อย่าเชื่อคนที่ไม่มีเงาเชียวนะ' : 'ราชาสไลม์ตัวใหญ่ก็จริง แต่ตอนมันมึนหลังกลิ้งชนขอบลานน่ะ ฟันได้เต็มที่เลย', .8)
   }
   // เซฟจากระบบเก่า (จ่ายถ่านไฟซื้อแต้ม): แต้มที่อัพไว้ยังอยู่ คิดเลเวลจากแต้มนั้น ถ่านไฟที่เหลือกลายเป็น EXP
-  if (save.level === undefined) { save.level = 1 + Math.ceil(spentOf(save.build ?? {}) / POINTS); save.exp = save.embers ?? 0; delete save.embers }
+  if (save.level === undefined) { save.level = 1 + Math.ceil(Object.values(save.build ?? {}).reduce((a, b) => a + b, 0) / POINTS); save.exp = save.embers ?? 0; delete save.embers }
+  if (outdated(save.build ?? {})) save.build = {}
   const climb = () => { while (save.level! < LEVEL_MAX && save.exp! >= needOf(save.level!)) { save.exp! -= needOf(save.level!); save.level!++ } if (save.level! >= LEVEL_MAX) save.exp = 0 }
   climb()
   const showExp = () => { hud.level = save.level!; hud.exp = save.exp ?? 0; hud.points = (save.level! - 1) * POINTS - spentOf(save.build ?? {}) }
@@ -410,7 +411,7 @@ async function start() {
     const from = save.level!; if (from >= LEVEL_MAX) return
     save.exp = (save.exp ?? 0) + n; hud.gain(n); climb()
     showExp(); writeSave(); if (save.level === from) return
-    hero.hp = hero.max.hp; hero.st = hero.max.st; hud.levelUp((save.level! - from) * POINTS); const p = hero.root.position
+    hero.hp = hero.max.hp; hero.st = hero.max.st; hero.tired = false; hud.levelUp((save.level! - from) * POINTS); const p = hero.root.position
     sfx.play('holy'); skillFx.motes(p.clone().setY(.4), 60, 0xffc860, 3, .6, 1.3, 2.2); skillFx.pulse(p, 3, 0xffd070); skillFx.flash(p, 0xffc060, 11)
   }
   /** ได้ soul จากศัตรูที่ล้ม แยกจาก EXP ตายแล้วไม่หาย */
@@ -436,7 +437,9 @@ async function start() {
   hero.onBurst = blast; hero.onPulse = (at, r, dmg) => { pulsing = true; blast(at, r, dmg, 5, ++slams + 3e6); pulsing = false }
   // R กระโดดฟาดพื้น: สั่นกล้องแรง ในลานบอสส่งดาเมจให้บอสและร่างแยก
   hero.onSlam = (at, r, dmg) => { cam.shake = Math.max(cam.shake, .75); hitstop = .06; blast(at, r, dmg, 7) }
-  gear.blast = blast; gear.sfx = stage.sfx; gear.shake = shakeCam; hero.onMoon = dmg => gear.fly(hero.root.position, hero.facing, dmg); hero.onEcho = (at, dmg) => gear.echo(at, dmg)
+  gear.blast = blast; gear.sfx = stage.sfx; gear.shake = shakeCam; hero.onMoon = dmg => gear.fly(hero.root.position, hero.facing, dmg); gear.shades = hero.shades('X_Cut2', .2, moonScythe()); for (const s of gear.shades) gear.root.add(s.o)
+  hero.onReap = (dmg, last) => { const p = hero.root.position, near = hero.targets().filter(t => Math.hypot(t.p.x - p.x, t.p.z - p.z) - t.r < MOON.reapRange), far = (t: { p: THREE.Vector3 }) => { const a = Math.atan2(t.p.x - p.x, t.p.z - p.z) - hero.facing; return t.p.distanceTo(p) + Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) * 4 }; near.sort((a, b) => far(a) - far(b)); gear.reap(p, hero.facing, near.slice(0, MOON.shades), dmg, last) }
+  hero.onBall = (dmg, pop) => gear.ball(() => hero.root.position.clone().add(V3(Math.sin(hero.facing), 0, Math.cos(hero.facing)).multiplyScalar(1.9)), hero.facing, dmg, pop); gear.wall = (at, r) => hero.targets().some(t => !t.pull && Math.hypot(t.p.x - at.x, t.p.z - at.z) < t.r + r - .2)
   // ฉมวก: ขว้างโซ่เกี่ยว วังน้ำวน แทงรัวเป็นแนว · ลากเฉพาะตัวเล็ก
   hero.onHook = dmg => gear.hook(hero.root.position, hero.facing, dmg); hero.onPool = (at, dmg, burst) => gear.pool(at, dmg, burst); hero.onSpear = (a, b, r, dmg, force) => { const key = ++slams + 1e6, n = Math.max(1, Math.ceil(a.distanceTo(b) / r)); for (let i = 0; i <= n; i++) blast(a.clone().lerp(b, i / n), r, dmg, force, key) }
   gear.drag = (at, r, to) => { for (const q of hero.targets()) if (q.pull && Math.hypot(q.p.x - at.x, q.p.z - at.z) - q.r < r) q.pull(to) }

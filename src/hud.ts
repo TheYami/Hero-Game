@@ -15,7 +15,7 @@ export const KEY_SVG = '<svg viewBox="0 0 32 32"><path d="M5 27 7 11l6 5 3-11 3 
 
 const TOOLS: [Tool, string][] = [['bomb', '2'], ['brew', '3'], ['stone', '4']]
 export class Hud {
-  private hp = $('#hp i'); private hpLag = $('#hp b'); private st = $('#st i'); private flask = $('#flask span')
+  private hp = $('#hp i'); private hpLag = $('#hp b'); private st = $('#st i'); private stLag = $('#st b'); private sLag = 1; private flask = $('#flask span')
   private slow = $('#slow'); private bossBox = $('#boss'); private bossHp = $('#boss i'); private bossLag = $('#boss b')
   private promptEl = $('#prompt'); private bannerEl = $('#banner'); private fadeEl = $('#fade'); private ret = $('#reticle')
   private wide = ''; private lag = 1; private bLag = 1; private promptKey = ''
@@ -24,7 +24,7 @@ export class Hud {
   update(dt: number, h: Player, boss: BossView | null, purse = false) {
     this.purse(dt, purse); const wide = `${h.max.hp}/${h.max.st}`; if (wide !== this.wide) { this.wide = wide; $('#hp').style.width = `${Math.min(100, 62 + (h.max.hp - 100) * .22)}%`; $('#st').style.width = `${Math.min(100, 52 + (h.max.st - 100) * .3)}%` }
     const hp = h.hp / h.max.hp; this.lag = hp < this.lag ? Math.max(hp, this.lag - dt * .35) : hp
-    this.hp.style.width = `${hp * 100}%`; this.hpLag.style.width = `${this.lag * 100}%`; this.st.style.width = `${Math.max(0, h.st) / h.max.st * 100}%`
+    this.hp.style.width = `${hp * 100}%`; this.hpLag.style.width = `${this.lag * 100}%`; const st = h.st / h.max.st; this.sLag = st < this.sLag ? Math.max(st, this.sLag - dt * .5) : st; this.st.style.width = `${st * 100}%`; this.stLag.style.width = `${this.sLag * 100}%`; const bar = $('#st'); bar.classList.toggle('tired', h.tired); bar.classList.toggle('deny', h.denied > 0); this.skills.classList.toggle('tired', h.tired)
     this.flask.textContent = String(h.flasks); this.slow.classList.toggle('on', h.slow > 0)
     this.bossBox.classList.toggle('on', !!boss); this.bossBox.classList.toggle('rage', !!boss && boss.rage > .5)
     this.skillBar(h)

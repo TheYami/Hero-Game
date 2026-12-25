@@ -1,9 +1,10 @@
 // ของที่ปล่อยออกจากมือ: ระเบิดที่ขว้าง และคมจันทร์ของเคียว · รวมถึงตัวเคียวเอง
 import * as THREE from 'three'
-import { impact, shockMat, skillFx } from './fx.ts'
+import { impact, skillFx } from './fx.ts'
 import { lootMesh } from './moor.ts'
 import type { SfxName } from './sfx.ts'
-import { MOON, SPEAR } from './weapons.ts'
+import { HAMMER, MOON, SPEAR } from './weapons.ts'
+import type { AimTarget } from './player.ts'
 
 export const BOMB = { dmg: 130, r: 3.2, range: 12, time: .62 }, BREW = { time: 30, power: .3 }
 
@@ -34,16 +35,56 @@ export function harpoonMesh() {
   for (let i = 0; i < 5; i++) { const c = add(new THREE.TorusGeometry(.04, .012, 6, 14).scale(1, 1.4, 1), brass, .06 + Math.sin(i * .8) * .04, 1.3 - i * .085); c.rotation.y = i % 2 * 1.57 } o.traverse(x => { x.castShadow = true }); return o
 }
 const poolMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uT: { value: 0 }, uK: { value: 0 } }, vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec2 vP; uniform float uT, uK; void main(){ float r = length(vP), a = atan(vP.y, vP.x), s = sin(a * 4. + r * 11. - uT * 9.) * .5 + .5, f = smoothstep(.55, .95, s) * smoothstep(1., .75, r); vec3 c = mix(vec3(.02, .16, .24), vec3(.2, .75, .75), r * .7 + s * .25) + f * vec3(.7, .9, .9); gl_FragColor = vec4(c, smoothstep(1., .85, r) * .88 * uK); }' })
+/** พระจันทร์เต็มดวงบนพื้น มีหลุมกับขอบเรือง */
+const fullMoon = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uK: { value: 0 } }, vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec2 vP; uniform float uK; float c(vec2 o, float r){ float d = length(vP - o); return smoothstep(r, r * .8, d) * .5 - smoothstep(r * 1.15, r, d) * smoothstep(r * .8, r, d) * .4; } void main(){ float r = length(vP), k = c(vec2(.3, .2), .24) + c(vec2(-.35, .4), .17) + c(vec2(-.2, -.35), .28) + c(vec2(.45, -.4), .13) + c(vec2(-.62, -.05), .11); vec3 m = mix(vec3(.34, .62, .95), vec3(.75, .92, 1.1), .5 - k); float e = smoothstep(.86, .97, r) * smoothstep(1., .975, r); gl_FragColor = vec4(m * .55 + e * vec3(.45, .65, .8), (smoothstep(1., .97, r) * .3 + e * .55) * uK); }' })
 const moonMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uK: { value: 1 } }, vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec2 vP; uniform float uK; void main(){ float r = length(vP), q = length(vP - vec2(.42, 0.)), a = smoothstep(1.3, 1.22, r) * smoothstep(.98, 1.12, q), e = smoothstep(1.02, 1.26, r) * a; gl_FragColor = vec4((vec3(.25, .7, 1.3) * a + vec3(1.2, 1.5, 1.8) * e) * uK, 1.); }' })
 
 export class Gadgets {
   root = new THREE.Group(); /** ดาเมจเป็นวง (key เดียวกัน = โดนได้ครั้งเดียว) */ blast: (at: THREE.Vector3, r: number, dmg: number, force: number, key?: number) => void = () => {}; sfx: (n: SfxName, at: THREE.Vector3, vol?: number, pitch?: number) => void = () => {}; shake: (v: number) => void = () => {}
-  private bombs: { o: THREE.Object3D; a: THREE.Vector3; b: THREE.Vector3; t: number }[] = []; private moons: { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; from: THREE.Vector3; dir: THREE.Vector3; t: number; key: number; dmg: number; back: THREE.Vector3 }[] = []; private rings: { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; t: number; dmg: number }[] = []; private id = 2e6; private disc = new THREE.PlaneGeometry(2.7, 2.7).rotateX(-Math.PI / 2); private flat = new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2)
+  private bombs: { o: THREE.Object3D; a: THREE.Vector3; b: THREE.Vector3; t: number }[] = []; private moons: { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; from: THREE.Vector3; dir: THREE.Vector3; t: number; key: number; dmg: number; back: THREE.Vector3 }[] = []; private id = 2e6; private disc = new THREE.PlaneGeometry(2.7, 2.7).rotateX(-Math.PI / 2); private flat = new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2)
   toss(a: THREE.Vector3, b: THREE.Vector3) { const o = lootMesh('bomb'); o.scale.setScalar(1.15); this.root.add(o); this.bombs.push({ o, a: a.clone(), b: b.clone().setY(.2), t: 0 }) }
   /** คมจันทร์พุ่งออกแล้ววนกลับหาตัว */
   fly(at: THREE.Vector3, face: number, dmg: number) { const m = new THREE.Mesh(this.disc, moonMat()); m.scale.setScalar(1.15); this.root.add(m); this.moons.push({ m, from: at.clone().setY(1), dir: new THREE.Vector3(Math.sin(face), 0, Math.cos(face)), t: 0, key: this.id += 2, dmg, back: new THREE.Vector3() }) }
-  /** วงแสงระเบิดซ้ำหลังกระโดดฟาด */
-  echo(at: THREE.Vector3, dmg: number) { const m = new THREE.Mesh(this.flat, shockMat(new THREE.Color(.5, 1.1, 1.8))); m.position.copy(at).setY(.22); m.visible = false; this.root.add(m); this.rings.push({ m, t: -.32, dmg }) }
+  // ---------- เงาจันทร์เก็บเกี่ยว ----------
+  /** ร่างเงา (main.ts ส่งมาจากท่าฟันของฮีโร่) */ shades: { o: THREE.Object3D; m: THREE.ShaderMaterial }[] = []; private reaps: { t: number; n: number; marks: AimTarget[]; mid: THREE.Vector3; from: THREE.Vector3; dmg: number; last: number; a0: number; moon: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; cuts: { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; at: THREE.Vector3; a: THREE.Vector3; b: THREE.Vector3; t: number; hit: boolean; i: number }[] }[] = []
+  /** เงาพุ่งออกจากตัวไปเกี่ยวเป้าทีละร่าง ไม่มีเป้า = ลงข้างหน้า */
+  reap(at: THREE.Vector3, face: number, marks: AimTarget[], dmg: number, last: number) {
+    const mid = marks[0]?.p.clone().setY(0) ?? at.clone().add(new THREE.Vector3(Math.sin(face) * 5, 0, Math.cos(face) * 5)).setY(0), moon = new THREE.Mesh(this.flat, fullMoon()); moon.position.copy(mid).setY(.16); moon.scale.setScalar(MOON.reapR); this.root.add(moon); this.reaps.push({ t: 0, n: 0, marks, mid, from: at.clone(), dmg, last, a0: face + .6, moon, cuts: [] })
+  }
+  private reaping(dt: number) {
+    for (const q of [...this.reaps]) {
+      q.t += dt; const N = MOON.shades, end = .16 + N * MOON.shadeGap + .3, live = q.marks[0]; if (live && q.t < end) q.mid.lerp(live.p.clone().setY(0), Math.min(1, 12 * dt)); q.moon.position.set(q.mid.x, .16, q.mid.z); q.moon.material.uniforms.uK.value = Math.min(1, q.t * 5) * Math.max(0, 1 - Math.max(0, q.t - end - .1) / .4)
+      while (q.n < N && q.t >= .16 + q.n * MOON.shadeGap) { // แต่ละร่างตัดผ่านคนละทิศ
+        const i = q.n++, T = q.marks[i % Math.max(1, q.marks.length)], c = (T?.p ?? q.mid).clone().setY(0), a = q.a0 + i * 2.513, d = new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), r = (T?.r ?? .5) + 2.6, m = new THREE.Mesh(this.disc, moonMat()), S = this.shades[i]; m.scale.setScalar(1.5); this.root.add(m); if (S) { S.o.visible = true; S.o.rotation.y = a }
+        q.cuts.push({ m, at: c, a: c.clone().addScaledVector(d, -r), b: c.clone().addScaledVector(d, r), t: 0, hit: false, i }); this.sfx('swing', c, .9, 1.1 + i * .12)
+      }
+      for (const c of [...q.cuts]) { c.t += dt; const k = Math.min(1, c.t / .34), e = k * k * (3 - 2 * k), S = this.shades[c.i], p = c.a.clone().lerp(c.b, e), dir = c.b.clone().sub(c.a).normalize(); if (S) { S.o.position.copy(p); S.m.uniforms.uA.value = Math.min(1, k * 6, (1.35 - k) * 2.2) } c.m.position.copy(p).addScaledVector(dir, .7).setY(1); c.m.rotation.set((c.i % 2 ? 1 : -1) * .35, Math.atan2(dir.x, dir.z) - 1.6 + e * 3.4, 0, 'YXZ'); c.m.material.uniforms.uK.value = Math.min(1, k * 5) * Math.min(1, (1.3 - c.t / .34) * 2.5) * .34; if (Math.random() < .8) skillFx.motes(p.clone().setY(1), 2, 0x8ad4ff, 1.4, .3, .5, .3)
+        if (!c.hit && k >= .5) { c.hit = true; this.blast(c.at, MOON.shadeR, q.dmg, 1); this.sfx('ray', c.at, .5, 1.3 + c.i * .1); impact.flash(c.at.clone().setY(1.1), 1.2, 0x8ac4ff); this.shake(.12) } if (c.t >= .44) { if (S) S.o.visible = false; c.m.removeFromParent(); c.m.material.dispose(); q.cuts.splice(q.cuts.indexOf(c), 1) } }
+      if (q.n === N && q.t >= end) { q.n++; const at = q.mid.clone(); this.blast(at, MOON.reapR, q.last, 9); skillFx.slam(at, MOON.reapR, 0x8ad4ff, 1.2); skillFx.motes(at.clone().setY(.5), 70, 0xc8ecff, 9, 1, 1, 1.2); impact.flash(at.clone().setY(1.2), 3.6, 0xb0d8ff); this.sfx('holy', at, .8, 1.4); this.sfx('boom', at, .7, 1.4); this.shake(.55) }
+      if (q.t > end + .55) { q.moon.removeFromParent(); q.moon.material.dispose(); this.reaps.splice(this.reaps.indexOf(q), 1) }
+    }
+  }
+  // ---------- ลูกวุ้นยักษ์ ----------
+  private balls: { g: THREE.Group; ball: THREE.Mesh; shade: THREE.Mesh; dir: THREE.Vector3; from: () => THREE.Vector3; t: number; gone: number; roll: number; key: number; dmg: number; pop: number; stuck: number }[] = []; /** ตัวใหญ่ที่ลูกวุ้นชนแล้วต้องแตก */ wall: (at: THREE.Vector3, r: number) => boolean = () => false
+  /** ลูกวุ้นพองอยู่หน้าตัว พอโดนค้อนก็กลิ้ง · at = จุดหน้าตัวตอนนี้ */
+  ball(at: () => THREE.Vector3, face: number, dmg: number, pop: number) {
+    const g = new THREE.Group(), ball = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), new THREE.MeshPhysicalMaterial({ color: 0x5fd844, roughness: .05, clearcoat: 1, transparent: true, opacity: .74, emissive: 0x1c5a14, emissiveIntensity: .75 })), lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(.9, 1.9, .5) }), rng = (i: number) => Math.abs(Math.sin(i * 91.7) * 43.3) % 1
+    for (let i = 0; i < 16; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(.05 + rng(i) * .1, 12, 9), lit), u = rng(i + 30) * 2 - 1, a = rng(i + 60) * 6.283, r = .45 + rng(i + 90) * .4, q = Math.sqrt(1 - u * u); b.position.set(q * Math.cos(a) * r, u * r, q * Math.sin(a) * r); ball.add(b) }
+    const shade = new THREE.Mesh(this.flat, new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .32, depthWrite: false })); ball.castShadow = true; g.add(ball, shade); this.root.add(g); this.balls.push({ g, ball, shade, dir: new THREE.Vector3(Math.sin(face), 0, Math.cos(face)), from: at, t: 0, gone: 0, roll: 0, key: this.id += 2, dmg, pop, stuck: 0 })
+  }
+  private rolling(dt: number) {
+    const R = HAMMER.ballR; for (const b of [...this.balls]) {
+      b.t += dt; const T = HAMMER.ballAt, p = b.g.position; let sx = 1, sy = 1
+      if (b.t < T) { const k = b.t / T, e = Math.min(1, k * 1.25); p.copy(b.from()).setY(0); sx = sy = Math.max(.02, 1 - (1 - e) ** 3) * (1 + Math.sin(k * 26) * .06 * (1 - k)); if (Math.random() < .5) skillFx.motes(p.clone().setY(.4), 1, 0x8ae85a, 2, .8, .5, 1) }
+      else if (!b.stuck) {
+        const v = HAMMER.ballSpeed * (1 - b.gone / HAMMER.ballRange * .35), s = v * dt; p.addScaledVector(b.dir, s); b.gone += s; b.roll += s / R; const hop = Math.abs(Math.sin(b.gone * .85)) * .55 * (1 - b.gone / HAMMER.ballRange); b.ball.position.y = hop; const q = 1 - Math.max(0, .16 - hop) * 1.3; sy = q; sx = 1 / Math.sqrt(q)
+        this.blast(p.clone(), R + .1, b.dmg, 2, b.key); this.drag(p.clone(), R + .5, p.clone().addScaledVector(b.dir, R + .5)); if (Math.random() < dt * 40) impact.dust(p, 2, 2, .5, 0x8ac86a); if (Math.floor(b.gone / 2.6) !== Math.floor((b.gone - s) / 2.6)) this.sfx('gloop', p, .7, .8); if (b.gone >= HAMMER.ballRange || this.wall(p, R)) { b.stuck = .001; this.sfx('squish', p, 1, .6) }
+      } else { b.stuck += dt; const k = b.stuck / .24; sx = 1 + Math.sin(k * 9) * .12 + k * .3; sy = 1 - Math.sin(k * 9) * .16 + k * .22; (b.ball.material as THREE.MeshPhysicalMaterial).emissiveIntensity = .75 + k * 2.4
+        if (k >= 1) { const at = p.clone().setY(0); skillFx.slam(at, HAMMER.popR, 0x8ae85a, 1.3); skillFx.motes(at.clone().setY(1), 90, 0x9af06a, 10, .8, 1.1, .6); impact.flash(at.clone().setY(1.2), 6, 0xd8ffb0); impact.dust(at, 20, 6, 1, 0x8ac86a); this.sfx('splat', at, 1.2, .55); this.sfx('boom', at, .9, .9); this.shake(.6); this.blast(at, HAMMER.popR, b.pop, 11); this.scrap(b); continue } }
+      b.ball.scale.set(R * sx, R * sy, R * sx); b.ball.position.y += 0; b.ball.position.y = (b.t < T || b.stuck ? 0 : b.ball.position.y) + R * sy; b.shade.position.y = .05; b.shade.scale.setScalar(R * sx * .85); b.ball.quaternion.setFromAxisAngle(new THREE.Vector3(b.dir.z, 0, -b.dir.x), b.roll)
+    }
+  }
+  private scrap(b: (typeof this.balls)[number]) { b.g.removeFromParent(); b.g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry !== this.flat) m.geometry.dispose() }); this.balls.splice(this.balls.indexOf(b), 1) }
   private hooks: { g: THREE.Group; h: THREE.Object3D; from: THREE.Vector3; dir: THREE.Vector3; t: number; key: number; dmg: number; links: THREE.InstancedMesh }[] = []; private pools: { m: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; t: number; n: number; dmg: number; burst: number }[] = []; /** ลากตัวเล็กในวงเข้าหาจุด */ drag: (at: THREE.Vector3, r: number, to: THREE.Vector3) => void = () => {}
   /** ฉมวกพุ่งออกทะลุแล้วโซ่ดึงกลับ */
   hook(at: THREE.Vector3, face: number, dmg: number) { const g = new THREE.Group(), h = harpoonMesh(), links = new THREE.InstancedMesh(new THREE.TorusGeometry(.07, .02, 6, 12).scale(1, 1.4, 1).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd8a850, metalness: .9, roughness: .3 }), 70); links.frustumCulled = false; h.rotation.set(Math.PI / 2, face, 0, 'YXZ'); g.add(h, links); this.root.add(g); this.hooks.push({ g, h, from: at.clone().setY(1), dir: new THREE.Vector3(Math.sin(face), 0, Math.cos(face)), t: 0, key: this.id += 2, dmg, links }) }
@@ -56,14 +97,13 @@ export class Gadgets {
     for (const q of [...this.pools]) { q.t += dt; const at = q.m.position.clone().setY(0), T = SPEAR.poolTicks * .28; q.m.material.uniforms.uT.value = q.t; q.m.material.uniforms.uK.value = Math.min(1, q.t * 5, Math.max(0, (T + .35 - q.t) * 4)); q.m.scale.setScalar(SPEAR.poolR * Math.min(1, .3 + q.t * 4)); this.drag(at, SPEAR.poolR, at); if (Math.random() < dt * 60) { const a = Math.random() * 6.283; skillFx.motes(at.clone().add(new THREE.Vector3(Math.cos(a) * 3, .2, Math.sin(a) * 3)), 1, 0x8af0e8, .8, .2, .6, 1) }
       if (q.n < SPEAR.poolTicks && q.t >= (q.n + 1) * .28) { q.n++; this.sfx('swell', at, .5, 1.3 + q.n * .08); this.blast(at, SPEAR.poolR, q.dmg, 0) } else if (q.n === SPEAR.poolTicks && q.t >= T + .15) { q.n++; skillFx.slam(at, SPEAR.poolR + .6, 0x5ae0d0, 1.3); skillFx.motes(at.clone().setY(.4), 70, 0xa8f8f0, 9, .8, 1.1, 1.5); impact.dust(at, 26, 7, 1, 0xc8f0f4); this.sfx('boom', at, 1, .9); this.sfx('splat', at, 1, .6); this.shake(.5); this.blast(at, SPEAR.poolR + .6, q.burst, 9) } if (q.t > T + .4) { q.m.removeFromParent(); q.m.material.dispose(); this.pools.splice(this.pools.indexOf(q), 1) } }
   }
-  clear() { for (const x of [...this.hooks.map(q => q.g), ...this.pools.map(q => q.m)]) x.removeFromParent(); this.hooks = []; this.pools = []; for (const x of [...this.bombs.map(b => b.o), ...this.moons.map(b => b.m), ...this.rings.map(b => b.m)]) x.removeFromParent(); this.bombs = []; this.moons = []; this.rings = [] }
-  warm() { const z = new THREE.Vector3(); this.toss(z, z); this.fly(z, 0, 0); this.echo(z, 0); this.rings[0].m.visible = true; this.hook(z, 0, 0); this.pool(z, 0, 0) }
+  clear() { for (const x of [...this.hooks.map(q => q.g), ...this.pools.map(q => q.m)]) x.removeFromParent(); this.hooks = []; this.pools = []; for (const x of [...this.bombs.map(b => b.o), ...this.moons.map(b => b.m)]) x.removeFromParent(); this.bombs = []; this.moons = []; for (const b of [...this.balls]) this.scrap(b); for (const q of this.reaps) { q.moon.removeFromParent(); for (const c of q.cuts) c.m.removeFromParent() } this.reaps = []; for (const s of this.shades) s.o.visible = false }
+  warm() { const z = new THREE.Vector3(); this.toss(z, z); this.fly(z, 0, 0); this.reap(z, 0, [], 0, 0); this.ball(() => z, 0, 0, 0); for (const s of this.shades) s.o.visible = true; this.hook(z, 0, 0); this.pool(z, 0, 0) }
   update(dt: number, hero: THREE.Vector3) {
-    this.sea(dt, hero)
+    this.sea(dt, hero); this.reaping(dt); this.rolling(dt)
     for (const b of [...this.bombs]) { b.t += dt; const k = Math.min(1, b.t / BOMB.time); b.o.position.lerpVectors(b.a, b.b, k); b.o.position.y += Math.sin(k * Math.PI) * 2.4; b.o.rotation.x += dt * 9; if (Math.random() < dt * 40) skillFx.motes(b.o.position.clone().setY(b.o.position.y + .4), 1, 0xffa040, .6, .05, .4, .4)
       if (k >= 1) { b.o.removeFromParent(); this.bombs.splice(this.bombs.indexOf(b), 1); const at = b.b.clone().setY(0); skillFx.slam(at, BOMB.r, 0xff8a3a, 1.2); skillFx.motes(at.clone().setY(.7), 46, 0xffa040, 9, .4, .8, .4); impact.flash(at.clone().setY(1), 6, 0xffd090); impact.dust(at, 18, 6, 1, 0x6a5a58); this.sfx('boom', at, 1.1); this.shake(.5); this.blast(at, BOMB.r, BOMB.dmg, 9) } }
     for (const q of [...this.moons]) { q.t += dt; const O = .46, p = q.m.position, out = q.t < O; if (out) { const k = q.t / O; p.copy(q.from).addScaledVector(q.dir, MOON.flyRange * (1 - (1 - k) ** 2)); q.back.copy(p) } else { const k = Math.min(1, (q.t - O) / .42); p.lerpVectors(q.back, hero.clone().setY(1), k * k); if (k >= 1) { q.m.removeFromParent(); q.m.material.dispose(); this.moons.splice(this.moons.indexOf(q), 1); continue } }
       q.m.rotation.y += dt * 24; if (Math.random() < dt * 60) skillFx.motes(p.clone(), 1, 0x8ad4ff, .8, .5, .4, .2); this.blast(p.clone().setY(0), 1.2, q.dmg, 3, q.key + (out ? 0 : 1)) }
-    for (const r of [...this.rings]) { const was = r.t; r.t += dt; if (r.t < 0) continue; r.m.visible = true; const k = Math.min(1, r.t / .4); r.m.scale.setScalar(.6 + (MOON.echoR - .6) * (1 - (1 - k) ** 2)); r.m.material.uniforms.uK.value = k; if (was < 0) { this.sfx('holy', r.m.position, .5, 1.5); skillFx.motes(r.m.position.clone(), 40, 0x8ad4ff, 8, 1, .8, .6); this.blast(r.m.position.clone().setY(0), MOON.echoR, r.dmg, 8) } if (k >= 1) { r.m.removeFromParent(); this.rings.splice(this.rings.indexOf(r), 1) } }
   }
 }

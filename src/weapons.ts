@@ -1,6 +1,6 @@
 // อาวุธและสกิล: สกิล Q E R ผูกกับอาวุธที่สวมอยู่ เปลี่ยนอาวุธ = เปลี่ยนท่าฟันและชุดสกิล
 export type SkillKey = 'q' | 'e' | 'r'
-export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri' | 'scythe' | 'crescent' | 'moon' | 'moonfall' | 'hammer' | 'slap' | 'ripple' | 'bounce' | 'harpoon' | 'chain' | 'flurry' | 'whirlpool'
+export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri' | 'scythe' | 'crescent' | 'moon' | 'reap' | 'hammer' | 'slap' | 'ripple' | 'ball' | 'harpoon' | 'chain' | 'flurry' | 'whirlpool'
 export interface Skill { name: string; cd: number; /** d = คิดดาเมจตามสเตตัส */ text: string | ((d: (n: number) => number) => string); icon: SkillIcon }
 /** ท่าฟัน: ช่วงดาบโดน (hits เป็นสัดส่วนของคลิป วัดจากความเร็วปลายดาบจริง) จบท่าที่ end */
 export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number; /** ความเร็วเฉพาะท่า */ rate?: number; /** คลื่นดาบ: มุมเอียง หรือ 'ground' = คลื่นไถพื้น */ wave?: number | 'ground' }
@@ -43,13 +43,13 @@ export const WHIP = {
 export const MOON = {
   flyDmg: 45, flyRange: 9, flyAt: .24,
   spin: { clip: 'X_Spin', hits: [[.21, .43], [.45, .69]], end: .88, pitch: .9, dmg: 38, reach: 3.8, arc: Math.PI } as Swing, pullRange: 7,
-  slamDmg: 120, slamR: 4.2, slamWind: .2, slamTime: 1, slamHeight: 4.6, echoDmg: 45, echoR: 6,
+  shades: 5, shadeAt: .42, shadeGap: .13, shadeDmg: 26, shadeR: 2.1, reapRange: 10, reapDmg: 60, reapR: 4.4,
 }
 /** ค่าตัวเลขของค้อนวุ้น */
 export const HAMMER = {
   slapDmg: 55, slapR: 2.9, slapAt: .3, slapForce: 15,
   rippleDmg: 36, rippleR: 1.7, rippleStep: 1.8, rippleAt: [.44, .58, .72, .86],
-  bounceDmg: 52, bounceR: 3.1, bounceWind: .2, bounceTime: .8, bounceHeight: 3.4, bounceMore: 2,
+  ballAt: .62, ballR: 1.35, ballSpeed: 15, ballRange: 13, ballDmg: 55, popDmg: 115, popR: 4.6,
 }
 /** ค่าตัวเลขของฉมวกเรือดำ */
 export const SPEAR = {
@@ -132,7 +132,7 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
     skills: {
       q: { name: 'เคียวเหิน', cd: 6, icon: 'crescent', text: d => `ขว้างคมจันทร์ออกไปแล้ววนกลับ โดนได้ทั้งขาไปและขากลับ ครั้งละ ${d(MOON.flyDmg)}` },
       e: { name: 'วงจันทรา', cd: 9, icon: 'moon', text: d => `เกี่ยวตัวเล็กรอบตัวเข้ามา แล้วหมุนฟัน 2 รอบ รอบละ ${d(MOON.spin.dmg)}` },
-      r: { name: 'จันทร์ร่วง', cd: 18, icon: 'moonfall', text: d => `กระโดดฟาดพื้น ดาเมจ ${d(MOON.slamDmg)} แล้วมีวงแสงระเบิดซ้ำกว้างกว่าเดิมอีก ${d(MOON.echoDmg)} ลอยอยู่ไม่โดนดาเมจ` },
+      r: { name: 'เงาจันทร์เก็บเกี่ยว', cd: 18, icon: 'reap', text: d => `เรียกเงาจันทร์ ${MOON.shades} ร่าง พุ่งเกี่ยวตัดศัตรูในระยะ ${MOON.reapRange} จากคนละทิศ ร่างละ ${d(MOON.shadeDmg)} แล้วเกี่ยวพร้อมกันเป็นวงอีก ${d(MOON.reapDmg)}` },
     },
   },
   slimeHammer: {
@@ -146,7 +146,7 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
     skills: {
       q: { name: 'ตบกระดอน', cd: 6, icon: 'slap', text: d => `เหวี่ยงค้อนตบด้านหน้า ดาเมจ ${d(HAMMER.slapDmg)} ตัวเล็กกระเด็นไปไกล` },
       e: { name: 'พื้นกระเพื่อม', cd: 9, icon: 'ripple', text: d => `ทุบพื้นให้คลื่นวุ้นวิ่งไปข้างหน้า ${HAMMER.rippleAt.length} ลูก ลูกละ ${d(HAMMER.rippleDmg)}` },
-      r: { name: 'เด้งสามตลบ', cd: 18, icon: 'bounce', text: d => `ขี่ค้อนกระโดดทุบต่อกัน ${HAMMER.bounceMore + 1} ครั้ง ครั้งละ ${d(HAMMER.bounceDmg)} ตามเป้าที่ใกล้ที่สุด ลอยอยู่ไม่โดนดาเมจ` },
+      r: { name: 'ลูกวุ้นยักษ์', cd: 18, icon: 'ball', text: d => `ตีลูกวุ้นยักษ์กลิ้งไปข้างหน้า ชนตัวเล็กติดไปด้วย ดาเมจ ${d(HAMMER.ballDmg)} เจอตัวใหญ่หรือสุดทางแล้วแตก ดาเมจ ${d(HAMMER.popDmg)}` },
     },
   },
   harpoon: {
@@ -188,10 +188,10 @@ export const SKILL_SVG: Record<SkillIcon, string> = {
   scythe: '<svg viewBox="0 0 32 32"><path d="M22 6 9 30" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M27 8C20 0 8 1 2 11c7-5 14-5 21 1z" fill="currentColor"/></svg>',
   crescent: '<svg viewBox="0 0 32 32"><path d="M23 4a12 12 0 1 0 5 17A11 11 0 0 1 23 4z" fill="currentColor"/><path d="M25 9l5 1M27 14h4" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" opacity=".7"/></svg>',
   moon: '<svg viewBox="0 0 32 32"><path d="M19 9a8 8 0 1 0 4 11 7 7 0 0 1-4-11z" fill="currentColor"/><path d="M4 11A13 13 0 0 1 20 3.500M28 21a13 13 0 0 1-16 7.500" stroke="currentColor" stroke-width="2.600" fill="none" stroke-linecap="round"/></svg>',
-  moonfall: '<svg viewBox="0 0 32 32"><path d="M20 2a9 9 0 1 0 4 13 8 8 0 0 1-4-13z" fill="currentColor"/><path d="M3 27q6.500-5 13 0t13 0M9 22l-3-2M24 22l3-2" stroke="currentColor" stroke-width="2.400" fill="none" stroke-linecap="round"/></svg>',
+  reap: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="5" fill="currentColor"/><path d="M4 6c7-3 14-1 17 4M28 26c-7 3-14 1-17-4M5 25c-3-7-1-13 4-16M27 7c3 7 1 13-4 16" stroke="currentColor" stroke-width="2.800" fill="none" stroke-linecap="round"/></svg>',
   hammer: '<svg viewBox="0 0 32 32"><path d="M17 15 5 28" stroke="currentColor" stroke-width="3.400" stroke-linecap="round"/><path d="M13 7c4-6 12-5 15 1s0 12-5 13-7-3-9-6-3-5-1-8z" fill="currentColor"/></svg>',
   slap: '<svg viewBox="0 0 32 32"><circle cx="11" cy="17" r="8" fill="currentColor"/><path d="M22 8l6-4M23 16h7M22 24l6 4" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/></svg>',
   ripple: '<svg viewBox="0 0 32 32"><path d="M3 26q3-9 6 0M10 26q4-15 8 0M19 26q5-23 10 0z" stroke="currentColor" stroke-width="2.600" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  bounce: '<svg viewBox="0 0 32 32"><path d="M2 27Q5 10 10 27 14 6 19 27" stroke="currentColor" stroke-width="2.400" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3.500"/><circle cx="24" cy="11" r="6.500" fill="currentColor"/><path d="M17 29h13" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg>',
+  ball: '<svg viewBox="0 0 32 32"><circle cx="20" cy="15" r="10.500" fill="currentColor"/><path d="M15 11q3-4 7-3" stroke="#000" stroke-opacity=".35" stroke-width="2.200" fill="none" stroke-linecap="round"/><path d="M2 9h5M1 16h6M3 23h6M6 29h24" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg>',
   greatsword: '<svg viewBox="0 0 32 32"><path d="M26 2 11 21" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/><path d="M6 17l9 9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M9 24l-5 5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>',
 }

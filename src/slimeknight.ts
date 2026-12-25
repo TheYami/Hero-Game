@@ -5,6 +5,7 @@ import { BOSS, Burst, ELEMENTS, PUDDLE, PUDDLE_GEOS, slimeMat, type Element } fr
 import type { Stage } from './foe.ts'
 import { LAIR, WOOD_FIRE, type Glade } from './forest.ts'
 import { dangerMat, impact, shockMat, skillFx, SwordTrail } from './fx.ts'
+import { Hop } from './gait.ts'
 import { addRim, starTex } from './look.ts'
 import { press } from './nature.ts'
 import type { AimTarget, Player } from './player.ts'
@@ -164,10 +165,12 @@ function forge(k: Element) {
 export class SlimeKnight {
   body: ReturnType<typeof forge>; hp: number; maxHp: number; active = false; dead = false; rage = 0; name: string; tint: string; pos: THREE.Vector3
   onDefeat: (at: THREE.Vector3) => void = () => {}
+  /** ตัวเป็นวุ้น ไม่มีขา: เคลื่อนที่ด้วยการกระโดด เพลิงหนัก น้ำแข็งถี่ สายฟ้าซิกแซก */ private hop: Hop; private zig = 0
   private pose: Pose; private yaw = 0; private y = 0; private flash = 0; private co?: Co; private wait = 0; private dt = 0; private t = Math.random() * 9; private trails: SwordTrail[]; private slash = false; private lastSwing = -1; private lastBash = -1; private keys = new Set<number>(); private poise = 0; private last = ''; private prev: THREE.Vector3[][] = []; private spin = 0; private shade: THREE.Mesh; private glint: THREE.Sprite; private glintT = 0; private shards: { o: THREE.Object3D; v: THREE.Vector3; r: THREE.Vector3; t: number }[] = []; private fade = 1; private lane?: Mark; private dragged = V()
   readonly aim: AimTarget; private hidden = false; private slide = 0; private home: Glade
   constructor(readonly k: Element, private hero: Player, private stage: Stage, private fx: ElementFx, private world: THREE.Object3D) {
     const I = KNIGHTS[k]; this.home = LAIR[k]; this.name = I.name; this.tint = I.tint; this.hp = this.maxHp = I.hp; this.body = forge(k); this.pos = this.body.root.position; this.pose = structuredClone(REST[k]); this.aim = { p: this.pos, r: .95 }
+    this.hop = k === 'fire' ? new Hop(.62, .8, .34) : k === 'ice' ? new Hop(.46, .42, .3) : new Hop(.36, .55, .26); this.hop.onLand = () => { impact.dust(this.pos, 6, 2, .4, STYLE[k].crest); this.fx.burst.emit(this.pos.clone().setY(.15), 5, C(k), 3); this.stage.sfx('plop', this.pos, k === 'fire' ? .55 : .35, k === 'fire' ? .7 : k === 'ice' ? 1 : 1.3) }
     this.trails = this.body.weapons.map(() => new SwordTrail()); this.shade = new THREE.Mesh(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false })); this.glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xfff6c8, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending })); this.glint.renderOrder = 10; this.glint.visible = false
     world.add(this.body.root, this.shade, this.glint, ...this.trails.map(t => t.mesh)); this.reset()
   }
@@ -175,7 +178,7 @@ export class SlimeKnight {
   /** กลับไปยืนกลางลาน เลือดเต็ม */
   /** ปรับความแข็งตามจำนวนอัศวินที่ล้มไปแล้ว */
   harden(n: number) { this.maxHp = Math.round(KNIGHTS[this.k].hp * (1 + n * KNIGHT.grow)); this.force_ = 1 + n * .12; if (!this.active) this.hp = this.maxHp } private force_ = 1
-  reset() { this.rising = 0; this.hp = this.maxHp; this.active = false; this.co = undefined; this.rage = 0; this.poise = 0; this.y = 0; this.spin = 0; this.slash = false; this.hidden = false; this.fade = 1; if (this.lane) { this.fx.drop(this.lane); this.lane = undefined } this.pose = structuredClone(REST[this.k]); this.pos.set(this.home.x, 0, this.home.z); this.yaw = Math.atan2(WOOD_FIRE.x - this.home.x, WOOD_FIRE.z - this.home.z); this.body.root.visible = this.shade.visible = !this.dead; this.glint.visible = false; for (const t of this.trails) t.mesh.visible = false }
+  reset() { this.hop.stop(); this.rising = 0; this.hp = this.maxHp; this.active = false; this.co = undefined; this.rage = 0; this.poise = 0; this.y = 0; this.spin = 0; this.slash = false; this.hidden = false; this.fade = 1; if (this.lane) { this.fx.drop(this.lane); this.lane = undefined } this.pose = structuredClone(REST[this.k]); this.pos.set(this.home.x, 0, this.home.z); this.yaw = Math.atan2(WOOD_FIRE.x - this.home.x, WOOD_FIRE.z - this.home.z); this.body.root.visible = this.shade.visible = !this.dead; this.glint.visible = false; for (const t of this.trails) t.mesh.visible = false }
   /** ซ่อนชั่วคราวในฉากเล่าเรื่อง (update รอบถัดไปจะแสดงเอง) */
   vanish() { this.body.root.visible = this.shade.visible = false }
   warm(v: boolean) { for (const t of this.trails) t.mesh.visible = v; this.glint.visible = v }
@@ -196,7 +199,7 @@ export class SlimeKnight {
       if (this.rising <= 0) { this.fade = 1; this.pose = structuredClone(REST[this.k]) }
     } else if (!this.active && this.hp > 0 && d < 40) {
       // ยังไม่เห็นเรา: เดินวนเฝ้าลาน หยุดมองเป็นระยะ
-      this.walk += dt; if (this.walk % 9 < 6.4) { const a = Math.atan2(this.pos.x - this.home.x, this.pos.z - this.home.z), R = Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z), to = a + Math.PI / 2 + (R - 5.5) * .35; let q = to - this.yaw; q = Math.atan2(Math.sin(q), Math.cos(q)); this.yaw += q * Math.min(1, 2.5 * dt); this.go(1.7) } else this.yaw += Math.sin(this.walk * 2.4) * dt * .9
+      this.walk += dt; if (this.walk % 9 < 6.4) { const a = Math.atan2(this.pos.x - this.home.x, this.pos.z - this.home.z), R = Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z), to = a + Math.PI / 2 + (R - 5.5) * .35; let q = to - this.yaw; q = Math.atan2(Math.sin(q), Math.cos(q)); this.yaw += q * Math.min(1, 2.5 * dt); this.stride(1.7) } else this.yaw += Math.sin(this.walk * 2.4) * dt * .9
     }
     this.body.root.visible = !this.hidden && Math.hypot(hp.x - this.home.x, hp.z - this.home.z) < 72; if (!this.body.root.visible && !this.active) { this.shade.visible = false; return }
     if (!this.active && this.rising <= 0 && this.hp > 0 && !h.dead && d < 9.5) { this.active = true; this.co = this.brain(); this.wait = 0 }
@@ -207,19 +210,19 @@ export class SlimeKnight {
     if (!this.hidden && this.y < 1.4 && this.hp > 0) { const dx = hp.x - this.pos.x, dz = hp.z - this.pos.z, q = Math.hypot(dx, dz) || .01, R = this.hitR + .3; if (q < R && hp.y < 3) { hp.x = this.pos.x + dx / q * R; hp.z = this.pos.z + dz / q * R } }
   }
   private draw(dt: number) {
-    const B = this.body, P = this.pose, br = Math.sin(this.t * 2.6) * .018, hurt = Math.max(0, this.flash), mv = Math.hypot(this.pos.x - this.dragged.x, this.pos.z - this.dragged.z) / Math.max(dt, 1e-4); this.dragged.copy(this.pos); this.slide += (Math.min(1, mv / 6) - this.slide) * Math.min(1, 8 * dt)
+    const B = this.body, P = this.pose, br = Math.sin(this.t * 2.6) * .018, hurt = Math.max(0, this.flash), mv = Math.hypot(this.pos.x - this.dragged.x, this.pos.z - this.dragged.z) / Math.max(dt, 1e-4); this.dragged.copy(this.pos); this.slide += (Math.min(1, mv / 9) * .6 - this.slide) * Math.min(1, 8 * dt)
     this.flash = Math.max(0, this.flash - dt * 6); B.jelly.u.uTime.value = this.t; B.jelly.u.uFlash.value = hurt * .5
     let a = this.yaw + this.spin - B.root.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a)); B.root.rotation.y = this.spin ? this.yaw + this.spin : B.root.rotation.y + a * Math.min(1, 16 * dt); this.pos.y = this.y
-    const sq = P.sq * (1 + br), w = 1 / Math.sqrt(sq); B.body.scale.set(w * this.fade, sq * this.fade, w * this.fade); B.base.scale.set(1 + Math.sin(this.t * 5) * .02, 1, 1 + this.slide * .3); B.base.position.z = -this.slide * .16
-    B.torso.rotation.set(P.lean[0] + this.slide * .16, P.lean[1], P.lean[2], 'YXZ'); B.torso.position.y = .7 + br * 1.4; B.head.rotation.set(-P.lean[0] * .6, -P.lean[1] * .7, Math.sin(this.t * 1.7) * .03)
+    const H = this.hop; H.tick(dt); B.body.position.y = H.y / KNIGHT.scale; const sq = P.sq * (1 + br) * H.sq, w = 1 / Math.sqrt(sq); B.body.scale.set(w * this.fade, sq * this.fade, w * this.fade); B.base.scale.set(1 + Math.sin(this.t * 5) * .02, 1, 1 + this.slide * .3); B.base.position.z = -this.slide * .16
+    B.torso.rotation.set(P.lean[0] + this.slide * .12 + H.lean, P.lean[1], P.lean[2] + (this.k === 'ice' ? (H.count % 2 ? 1 : -1) * Math.min(.16, H.y * .5) : this.k === 'shock' ? -this.zig * Math.min(.3, H.y) : 0), 'YXZ'); B.torso.position.y = .7 + br * 1.4; B.head.rotation.set(-P.lean[0] * .6, -P.lean[1] * .7, Math.sin(this.t * 1.7) * .03)
     const sway = (i: number) => Math.sin(this.t * 2.6 + i) * .02, at = [V(...P.R), V(...P.L)]
-    const main = B.weapons[0]; at.forEach((p, i) => { p.y += sway(i) - .7; B.hands[i].position.copy(p) }); if (this.k === 'fire') { const g = V(...P.b).normalize(); B.hands[1].position.copy(at[0]).addScaledVector(g, -.32) } // จับดาบสองมือ
+    const main = B.weapons[0]; at.forEach((p, i) => { p.y += sway(i) - .7 - H.v * .028; B.hands[i].position.copy(p) }); if (this.k === 'fire') { const g = V(...P.b).normalize(); B.hands[1].position.copy(at[0]).addScaledVector(g, -.32) } // จับดาบสองมือ
     ;[-1, 1].forEach((s, i) => B.arms[i].pose(V(s * .44, .42, 0), B.hands[i].position.clone(), s))
     B.weapons.forEach((W, i) => { const dir = V(...(i ? P.lb : P.b)).normalize(), v = dir.clone().sub(W.dir), sp = v.length() / Math.max(dt, 1e-4); if (sp > 3) W.edge.lerp(v.normalize(), Math.min(1, 12 * dt)); W.dir.copy(dir); const x = W.edge.clone().addScaledVector(dir, -W.edge.dot(dir)); if (x.lengthSq() < .01) x.set(1, 0, .01).addScaledVector(dir, -dir.x); x.normalize(); W.g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, dir, V().crossVectors(x, dir))) })
     if (this.k === 'ice') B.hands[1].quaternion.setFromUnitVectors(V(0, 0, 1), V(...P.lb).normalize())
     B.root.updateMatrixWorld(true)
     B.weapons.forEach((W, i) => { const a = W.g.localToWorld(V(0, W.len * .25, 0)), b = W.g.localToWorld(V(0, W.len, 0)); this.trails[i].update(dt, a, b, this.slash, C(this.k)); this.prev[i] = [a, b] })
-    this.shade.visible = !this.hidden; this.shade.position.set(this.pos.x, .04, this.pos.z); this.shade.scale.setScalar(1.45 * this.fade / (1 + this.y * .12)); if (this.y < 1) press.stamp(this.pos.x, this.pos.z, 1.7)
+    this.shade.visible = !this.hidden; this.shade.position.set(this.pos.x, .04, this.pos.z); this.shade.scale.setScalar(1.45 * this.fade / (1 + (this.y + H.y) * .12)); if (this.y + H.y < 1) press.stamp(this.pos.x, this.pos.z, 1.7)
     if (this.glintT > 0) { this.glintT -= dt; const k = 1 - this.glintT / .4; this.glint.visible = this.glintT > 0; this.glint.position.copy(this.focus).setY(this.y + 3.7); this.glint.scale.setScalar(Math.sin(Math.min(k * 1.6, 1) * Math.PI / 2) * 3 * (1 - Math.max(0, k - .6) / .4)); this.glint.material.rotation = k * 1.2 }
     if (this.active && Math.random() < dt * (this.rage ? 14 : 5)) skillFx.motes(this.pos.clone().add(V((Math.random() - .5) * 1.4, .4 + Math.random() * 2, (Math.random() - .5) * 1.4)), 1, C(this.k), .5, .1, .9, 1)
     void main
@@ -247,6 +250,8 @@ export class SlimeKnight {
   private get fwd() { return V(Math.sin(this.yaw), 0, Math.cos(this.yaw)) }
   private turn(rate: number) { let d = this.toHero() - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, rate * this.dt) }
   private go(v: number) { this.pos.addScaledVector(this.fwd, v * this.dt) }
+  /** ก้าวแบบวุ้น: ไปข้างหน้าเฉพาะตอนลอย */
+  private stride(v: number) { const k = this.hop.go(); this.go(v * k); if (this.k === 'shock' && k) { this.zig = this.hop.count % 2 ? 1 : -1; const f = this.fwd; this.pos.x += f.z * this.zig * v * k * .55 * this.dt; this.pos.z -= f.x * this.zig * v * k * .55 * this.dt } }
   private inHome(p: THREE.Vector3, pad = 1.2) { const dx = p.x - this.home.x, dz = p.z - this.home.z, d = Math.hypot(dx, dz), L = this.home.r - pad; if (d > L) { p.x = this.home.x + dx / d * L; p.z = this.home.z + dz / d * L } return p }
   private clamp() { this.inHome(this.pos) }
   private get pace() { return this.rage ? 1.22 : 1 }
@@ -264,9 +269,9 @@ export class SlimeKnight {
     let hit = false; this.slash = true; this.stage.sfx('swing', this.pos, 1, .65); let last = i.map(n => this.prev[n]?.map(v => v.clone()) ?? [V(), V()])
     yield* this.to(p, dur, e, () => { this.go(step); if (!hit) for (const [j, n] of i.entries()) if (this.touches(n, last[j])) { hit = true; this.hurt(dmg, 8) } last = i.map(n => this.prev[n].map(v => v.clone())) })
   }
-  private *rest(t: number): Co { this.slash = false; yield* this.to(REST[this.k], Math.min(.35, t), 'io', () => this.turn(3)); if (t > .35) yield* this.over(t - .35, () => this.turn(3)) }
-  /** ไถลเข้าหาจนได้ระยะ */
-  private *approach(to: number, v: number, max = 1.6): Co { let t = 0; while (this.dist() > to && t < max) { t += this.dt; this.turn(8); this.go(v * this.pace); yield 0 } }
+  private *rest(t: number): Co { this.slash = false; yield* this.to(REST[this.k], Math.min(.35, t), 'io', () => this.turn(3)); if (t > .35) yield* this.over(t - .35, () => { let a = this.toHero() - this.yaw; a = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); this.turn(3); if (this.dist() > 5.5) this.stride(3); else if (a > .3) this.hop.go() }) }
+  /** กระโดดเข้าหาจนได้ระยะ */
+  private *approach(to: number, v: number, max = 1.6): Co { let t = 0; while (this.dist() > to && t < max) { t += this.dt; this.turn(8); this.stride(v * this.pace); yield 0 } }
 
   private *brain(): Co {
     this.stage.sfx('roar', this.pos, .7, 1.3); this.cancel()
