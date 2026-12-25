@@ -6,15 +6,13 @@ import { ELEMENTS, PUDDLE_GEOS, slimeMat, type Element } from './boss.ts'
 import { hash, makeIsland, noise, type Colliders } from './island.ts'
 import { rimAll, softDot } from './look.ts'
 import { Grove, rock } from './nature.ts'
-import { campfire, relic } from './world.ts'
+import { campfire } from './world.ts'
 
 export const KINDS: Element[] = ['fire', 'ice', 'shock']
 export interface Glade { x: number; z: number; r: number }
 /** ลานของอัศวินแต่ละธาตุ */
 export const LAIR: Record<Element, Glade> = { fire: { x: -132, z: -62, r: 17 }, ice: { x: 126, z: -62, r: 17 }, shock: { x: -72, z: 96, r: 17 } }
 export const WOOD_FIRE = new THREE.Vector3(0, 0, -126), WOOD_IN = new THREE.Vector3(0, 0, -155), KING_DOOR = new THREE.Vector3(62, 0, 128)
-/** ถ่านไฟเก่าที่ซ่อนอยู่: เก็บแล้วได้ EXP */
-export const CACHES = [{ id: 'east', x: 142, z: 8 }, { id: 'west', x: -158, z: -24 }, { id: 'pond', x: -16, z: -9 }, { id: 'north', x: -57, z: -67 }, { id: 'south', x: 113, z: 74 }]
 /** กองไฟ: หน้าทางเข้าฝั่งอาณาจักร กับหน้าประตูราชา · ต้องเดินไปจุดก่อนถึงใช้พักได้ */
 export const SOUTH_FIRE = new THREE.Vector3(62, 0, 114), HEARTHS = [WOOD_FIRE, SOUTH_FIRE]
 /** ลานปริศนาที่ต้องโล่งไม่มีหญ้า ต้นไม้ หรือหิน: x, z, ครึ่งด้าน */
@@ -31,7 +29,7 @@ export const POSTS: [number, number, Element | 'green', number, number][] = [
 const POND = { x: 0, z: -2, r: 24 }, GATE = { x: 60, z: 113, r: 15 }
 /** จุดแวะกลางทาง มีของใหญ่ให้จำทางได้: x, z, รัศมี, ชนิด */
 export const SITES: [number, number, number, 'shroom' | 'stones' | 'stump'][] = [[-66, -100, 13, 'shroom'], [68, -104, 12, 'stones'], [-118, 30, 13, 'stump'], [70, 22, 12, 'shroom'], [110, 72, 14, 'stump'], [-8, 108, 13, 'stones']]
-const GLADES: Glade[] = [{ x: 0, z: -154, r: 9 }, { x: 0, z: -126, r: 17 }, LAIR.fire, LAIR.ice, LAIR.shock, POND, GATE, { ...CACHES[0], r: 10 }, { ...CACHES[1], r: 9 }, { ...CACHES[3], r: 8 }, { x: -62, z: -30, r: 11 }, { x: 102, z: -42, r: 13 }, { x: 60, z: -26, r: 11 }, { x: 34, z: 60, r: 12 }, ...SITES.map(([x, z, r]) => ({ x, z, r }))]
+const GLADES: Glade[] = [{ x: 0, z: -154, r: 9 }, { x: 0, z: -126, r: 17 }, LAIR.fire, LAIR.ice, LAIR.shock, POND, GATE, { x: 142, z: 8, r: 10 }, { x: -158, z: -24, r: 9 }, { x: -57, z: -67, r: 8 }, { x: -62, z: -30, r: 11 }, { x: 102, z: -42, r: 13 }, { x: 60, z: -26, r: 11 }, { x: 34, z: 60, r: 12 }, ...SITES.map(([x, z, r]) => ({ x, z, r }))]
 /** กระถางไฟเย็นของผนึกเพลิง */
 export const TORCHES: [number, number][] = [[-104, -49], [-153, -37], [-141, -10]]
 /** หัวเสาสายฟ้าที่ถูกลากไปทิ้ง */
@@ -142,7 +140,7 @@ export function buildForest() {
   for (let i = 0; i < 9300; i++) { const a = hash(i, 121) * 6.283, r = Math.sqrt(hash(i, 122)) * R, x = Math.cos(a) * r, z = Math.sin(a) * r, d = wood(x, z); if (d > -.4 && d < .5 && hash(i, 123) < .3 && !door(x, z)) root.add(rock(x, z, .3 + hash(i, 124) * .6, i)) }
 
   // ต้นไม้กับหินเดี่ยว ๆ กลางที่โล่ง เดินชนได้ ใช้บังตัวได้
-  const quiet = (x: number, z: number) => road(x, z) > 2.6 && !door(x, z) && KINDS.every(k => Math.hypot(LAIR[k].x - x, LAIR[k].z - z) > LAIR[k].r - 1) && HEARTHS.every(f => Math.hypot(x - f.x, z - f.z) > 7) && BARE.every(([a, b, s]) => Math.hypot(a - x, b - z) > s * 1.5) && TORCHES.every(([a, b]) => Math.hypot(a - x, b - z) > 4) && ORBS.every(o => Math.hypot(o.x - x, o.z - z) > 3.5) && CACHES.every(c => Math.hypot(c.x - x, c.z - z) > 4) && SITES.every(([a, b]) => Math.hypot(a - x, b - z) > 7.5) && POSTS.every(([a, b]) => Math.hypot(a - x, b - z) > 3.5)
+  const quiet = (x: number, z: number) => road(x, z) > 2.6 && !door(x, z) && KINDS.every(k => Math.hypot(LAIR[k].x - x, LAIR[k].z - z) > LAIR[k].r - 1) && HEARTHS.every(f => Math.hypot(x - f.x, z - f.z) > 7) && BARE.every(([a, b, s]) => Math.hypot(a - x, b - z) > s * 1.5) && TORCHES.every(([a, b]) => Math.hypot(a - x, b - z) > 4) && ORBS.every(o => Math.hypot(o.x - x, o.z - z) > 3.5) && SITES.every(([a, b]) => Math.hypot(a - x, b - z) > 7.5) && POSTS.every(([a, b]) => Math.hypot(a - x, b - z) > 3.5)
   for (let i = 0, n = 0; i < 23000 && n < 150; i++) {
     const a = hash(i, 151) * 6.283, r = Math.sqrt(hash(i, 152)) * R, x = Math.cos(a) * r, z = Math.sin(a) * r; if (wood(x, z) > -3 || !quiet(x, z) || !free(x, z, 3.9)) continue
     if (n++ % 3) { const s = 1 + hash(i, 153) * .5; grove.tree(x, z, s, i, leafAt(x, z, i)); col.circles.push([x, z, .42 * s]) } else { const s = .8 + hash(i, 154) * .9; root.add(rock(x, z, s, i)); col.circles.push([x, z, s * .85]) }
@@ -219,9 +217,6 @@ export function buildForest() {
     }
   }
 
-  // ---------- ถ่านไฟเก่า ----------
-  const caches = CACHES.map(c => { const r = relic(new THREE.Vector3(c.x, 0, c.z), 0xff8a2a, dot); root.add(r.root); col.circles.push([c.x, c.z, .62]); ticks.push((_, t) => r.tick(t)); return { ...c, light: r.light, at: r.at } })
-
   // ---------- ละอองแสงลอยรอบตัวเรา ----------
   const nF = 130, fp = new Float32Array(nF * 3), fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fp, 3))
   const flies = new THREE.Points(fg, new THREE.PointsMaterial({ map: dot, color: 0xb8ffb0, size: .3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); flies.frustumCulled = false; root.add(flies)
@@ -236,7 +231,7 @@ export function buildForest() {
   for (const f of far) { f.o.updateMatrix(); f.o.matrixAutoUpdate = false } // อยู่กับที่ ไม่ต้องคิดตำแหน่งใหม่ทุกเฟรม
   let opened = 0, open = false
   return {
-    root, col, caches, gate,
+    root, col, gate,
     /** ชิ้นส่วนที่มีแล้ว และประตูเปิดหรือยัง */
     set(keys: Element[], isOpen: boolean, now = false) { for (const s of sockets) { s.on = keys.includes(s.k) ? 1 : 0; if (now) s.m.emissiveIntensity = s.on * 1.6 } open = isOpen; if (now) opened = open ? 1 : 0; for (const k of KINDS) if (now) beams[k].k = keys.includes(k) ? 0 : 1; this.keys = keys }, keys: [] as Element[],
     /** กล้องต้องอยู่ในแนวต้นไม้ */

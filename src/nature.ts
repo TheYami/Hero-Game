@@ -1,5 +1,6 @@
 // ธรรมชาติที่สร้างด้วยโค้ดทั้งหมด: หญ้าลู่ลม/ล้มตามรอยเหยียบ ดอกไม้ ต้นไม้ใบฟู พุ่มไม้ หินมีมอส
 import * as THREE from 'three'
+import { seeThrough } from './look.ts'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { hash, noise } from './island.ts'
 
@@ -246,7 +247,7 @@ function leafMat(color: THREE.ColorRepresentation) {
   const u = { uLeaf: { value: new THREE.Color(color) }, uFade: { value: 1 } }
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, u, { uTime: wind.uTime, uBurn: wind.uBurn })
+    seeThrough(s, .05); Object.assign(s.uniforms, u, { uTime: wind.uTime, uBurn: wind.uBurn })
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aLeaf; varying float vLeaf; varying vec3 vWp; uniform float uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vLeaf = aLeaf; vec3 wp0 = (modelMatrix * vec4(position, 1.)).xyz; vWp = wp0;

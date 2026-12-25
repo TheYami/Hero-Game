@@ -1,10 +1,10 @@
 // อาวุธและสกิล: สกิล Q E R ผูกกับอาวุธที่สวมอยู่ เปลี่ยนอาวุธ = เปลี่ยนท่าฟันและชุดสกิล
 export type SkillKey = 'q' | 'e' | 'r'
-export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri'
+export type SkillIcon = 'volley' | 'rift' | 'judge' | 'guard' | 'bash' | 'slam' | 'spin' | 'heavy' | 'thrust' | 'swordShield' | 'greatsword' | 'whip' | 'grab' | 'coil' | 'tri' | 'scythe' | 'crescent' | 'moon' | 'moonfall'
 export interface Skill { name: string; cd: number; /** d = คิดดาเมจตามสเตตัส */ text: string | ((d: (n: number) => number) => string); icon: SkillIcon }
 /** ท่าฟัน: ช่วงดาบโดน (hits เป็นสัดส่วนของคลิป วัดจากความเร็วปลายดาบจริง) จบท่าที่ end */
 export interface Swing { clip: string; hits: [number, number][]; end: number; pitch: number; dmg: number; reach?: number; arc?: number; /** ความเร็วเฉพาะท่า */ rate?: number; /** คลื่นดาบ: มุมเอียง หรือ 'ground' = คลื่นไถพื้น */ wave?: number | 'ground' }
-export type WeaponId = 'swordShield' | 'greatsword' | 'slimeWhip'
+export type WeaponId = 'swordShield' | 'greatsword' | 'slimeWhip' | 'moonScythe'
 export interface Weapon {
   id: WeaponId | 'dawnblade'; name: string; text: string; icon: SkillIcon
   /** ชิ้นส่วนในโมเดลอัศวินที่โชว์ (ที่เหลือซ่อน) */
@@ -17,7 +17,7 @@ export interface Weapon {
   rare?: boolean
 }
 /** ชิ้นส่วนอาวุธทั้งหมดในโมเดล */
-export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade', 'SlimeWhip']
+export const WEAPON_MESHES = ['1H_Sword', '2H_Sword', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', 'Dawnblade', 'Burntblade', 'SlimeWhip', 'MoonScythe']
 
 /** ค่าตัวเลขของสกิลดาบโล่ */
 export const SWORD_SHIELD = {
@@ -38,6 +38,12 @@ export const WHIP = {
   grabRange: 10, grabDmg: 26, grabWind: .24, grabSpeed: 24,
   coil: { clip: 'X_WhipSpin', hits: [[.2, .38], [.42, .6], [.64, .84]], end: .93, pitch: 1.2, dmg: 28, reach: 4.4, arc: Math.PI } as Swing,
   triDmg: 48, triR: 2.3, triRange: 8, triAt: [.36, .78, 1.2], triTime: 1.62,
+}
+/** ค่าตัวเลขของเคียวจันทร์เสี้ยว */
+export const MOON = {
+  flyDmg: 45, flyRange: 9, flyAt: .24,
+  spin: { clip: 'X_Spin', hits: [[.21, .43], [.45, .69]], end: .88, pitch: .9, dmg: 38, reach: 3.8, arc: Math.PI } as Swing, pullRange: 7,
+  slamDmg: 120, slamR: 4.2, slamWind: .2, slamTime: 1, slamHeight: 4.6, echoDmg: 45, echoR: 6,
 }
 /** ค่าตัวเลขของดาบรุ่งอรุณ */
 export const DAWN = {
@@ -103,6 +109,20 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
       r: { name: 'สามธาตุสะบั้น', cd: 18, icon: 'tri', text: d => `ฟาดระเบิดไฟ น้ำแข็ง สายฟ้า ต่อกัน ครั้งละ ${d(WHIP.triDmg)} ใส่เป้าในระยะ ${WHIP.triRange}` },
     },
   },
+  moonScythe: {
+    id: 'moonScythe', name: 'เคียวจันทร์เสี้ยว', text: 'เคียวด้ามยาวจากหมู่บ้านสายหมอก กวาดกว้าง เกี่ยวศัตรูเข้ามารวมกัน', icon: 'scythe', rare: true,
+    show: ['MoonScythe'], speed: 1, reach: 3.3, stAttack: 19, idle: '2H_Melee_Idle',
+    combo: [
+      { clip: 'X_Cut1', hits: [[.2, .52]], end: .74, pitch: .9, dmg: 36, arc: 1.9 },
+      { clip: 'X_Cut2', hits: [[.18, .5]], end: .74, pitch: 1.05, dmg: 36, arc: 1.9 },
+      { clip: 'X_Heavy', hits: [[.4, .56]], end: .78, pitch: .7, dmg: 62, arc: 1.9, rate: 1.35 },
+    ],
+    skills: {
+      q: { name: 'เคียวเหิน', cd: 6, icon: 'crescent', text: d => `ขว้างคมจันทร์ออกไปแล้ววนกลับ โดนได้ทั้งขาไปและขากลับ ครั้งละ ${d(MOON.flyDmg)}` },
+      e: { name: 'วงจันทรา', cd: 9, icon: 'moon', text: d => `เกี่ยวตัวเล็กรอบตัวเข้ามา แล้วหมุนฟัน 2 รอบ รอบละ ${d(MOON.spin.dmg)}` },
+      r: { name: 'จันทร์ร่วง', cd: 18, icon: 'moonfall', text: d => `กระโดดฟาดพื้น ดาเมจ ${d(MOON.slamDmg)} แล้วมีวงแสงระเบิดซ้ำกว้างกว่าเดิมอีก ${d(MOON.echoDmg)} ลอยอยู่ไม่โดนดาเมจ` },
+    },
+  },
 }
 
 /** ไอคอนสกิลและอาวุธแบบ SVG */
@@ -121,5 +141,9 @@ export const SKILL_SVG: Record<SkillIcon, string> = {
   grab: '<svg viewBox="0 0 32 32"><path d="M3 24c6-10 9 2 15-6" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="23" cy="12" r="4.500" fill="currentColor"/><ellipse cx="23" cy="12" rx="8" ry="3.600" stroke="currentColor" stroke-width="2.2" fill="none" transform="rotate(-24 23 12)"/><path d="M12 28H4v-8" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/></svg>',
   coil: '<svg viewBox="0 0 32 32"><path d="M16 16c0-3 5-3 5 1s-7 6-10 2 0-12 7-12 11 7 8 13-12 8-18 4" stroke="currentColor" stroke-width="2.700" fill="none" stroke-linecap="round"/><circle cx="8" cy="24" r="2.400" fill="currentColor"/></svg>',
   tri: '<svg viewBox="0 0 32 32"><path d="M8 27c-5-3-3-8 0-11 0 3 5 4 4 8-.5 2-2 3-4 3z" fill="currentColor"/><path d="M16 2v11M11.500 4.500l9 6M20.500 4.500l-9 6" stroke="currentColor" stroke-width="2.300" stroke-linecap="round"/><path d="M26 15l-5 7h4l-2 7 6-9h-4z" fill="currentColor"/></svg>',
+  scythe: '<svg viewBox="0 0 32 32"><path d="M22 6 9 30" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M27 8C20 0 8 1 2 11c7-5 14-5 21 1z" fill="currentColor"/></svg>',
+  crescent: '<svg viewBox="0 0 32 32"><path d="M23 4a12 12 0 1 0 5 17A11 11 0 0 1 23 4z" fill="currentColor"/><path d="M25 9l5 1M27 14h4" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" opacity=".7"/></svg>',
+  moon: '<svg viewBox="0 0 32 32"><path d="M19 9a8 8 0 1 0 4 11 7 7 0 0 1-4-11z" fill="currentColor"/><path d="M4 11A13 13 0 0 1 20 3.500M28 21a13 13 0 0 1-16 7.500" stroke="currentColor" stroke-width="2.600" fill="none" stroke-linecap="round"/></svg>',
+  moonfall: '<svg viewBox="0 0 32 32"><path d="M20 2a9 9 0 1 0 4 13 8 8 0 0 1-4-13z" fill="currentColor"/><path d="M3 27q6.500-5 13 0t13 0M9 22l-3-2M24 22l3-2" stroke="currentColor" stroke-width="2.400" fill="none" stroke-linecap="round"/></svg>',
   greatsword: '<svg viewBox="0 0 32 32"><path d="M26 2 11 21" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/><path d="M6 17l9 9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M9 24l-5 5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>',
 }

@@ -13,7 +13,7 @@ export const PYRE = new THREE.Vector3(0, 0, -5.4)
 export type KingdomState = 'day' | 'siege' | 'ruins'
 
 /** ชุดก่อสร้าง: เก็บชิ้นส่วนทุกชิ้นลงสีที่จุดยอด แล้วรวมเป็นก้อนเดียว */
-class Kit {
+export class Kit {
   parts: THREE.BufferGeometry[] = []; private stack = new THREE.Matrix4()
   at(x: number, y: number, z: number, ry = 0) { this.stack.makeRotationY(ry).setPosition(x, y, z); return this }
   add(g: THREE.BufferGeometry, color: number, p = [0, 0, 0], r = [0, 0, 0], shade = .12) {
@@ -24,10 +24,10 @@ class Kit {
   box(w: number, h: number, d: number, color: number, p: number[], r?: number[], shade?: number) { return this.add(new THREE.BoxGeometry(w, h, d), color, p, r, shade) }
   mesh(m: THREE.Material) { const o = new THREE.Mesh(mergeGeometries(this.parts), m); o.castShadow = o.receiveShadow = true; return o }
 }
-const WALL = 0xf6e7c8, WOOD = 0x7a4a2c, STONE = 0xb9bdca, STONE2 = 0x9298aa
+export const WALL = 0xf6e7c8, WOOD = 0x7a4a2c, STONE = 0xb9bdca, STONE2 = 0x9298aa
 
 /** บ้านโครงไม้ หลังคากระเบื้อง · ruin = พังและโหว่ */
-function house(k: Kit, win: Kit, x: number, z: number, ry: number, w: number, d: number, roof: number, i: number, ruin: boolean) {
+export function house(k: Kit, win: Kit, x: number, z: number, ry: number, w: number, d: number, roof: number, i: number, ruin: boolean) {
   k.at(x, 0, z, ry); win.at(x, 0, z, ry); const h = 2.3, H = h + 1.7, R = (n: number) => hash(i * 7.3 + n, 3)
   k.box(w + .25, .4, d + .25, STONE2, [0, .2, 0]).box(w, h, d, WALL, [0, h / 2 + .2, 0], undefined, .03)
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(.2, h, .2, WOOD, [sx * w / 2, h / 2 + .2, sz * d / 2])
@@ -72,7 +72,7 @@ function castle(k: Kit, win: Kit, ruin: boolean) {
   if (ruin) { k.at(0, 0, 0); for (let q = 0; q < 46; q++) { const s = .3 + hash(q, 50) * .8, a = (hash(q, 51) - .5) * 25; if (Math.abs(a) < 3) continue; k.box(s, s * .7, s, q % 4 ? STONE2 : WOOD, [a, s * .3, Z + .6 + hash(q, 52) * 1.7], [hash(q, 53), hash(q, 54) * 3, hash(q, 55)]) } }
 }
 
-const cobble = () => {
+export const cobble = () => {
   const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d')!; x.fillStyle = '#8f8474'; x.fillRect(0, 0, N, N)
   for (let r = 0; r < 12; r++) for (let q = 0; q < 10; q++) { const w = N / 10, h = N / 12, l = 66 + hash(q, r) * 14; x.fillStyle = `hsl(${32 + hash(r, q) * 14} ${16 + hash(q, r + 9) * 10}% ${l}%)`; const X = (q + (r % 2) * .5) * w, Y = r * h; for (const o of [0, -N]) { x.beginPath(); x.roundRect(X + 3 + o, Y + 3, w - 6, h - 6, 11); x.fill() } }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t
@@ -162,24 +162,11 @@ export function buildKingdom() {
   const pyreCol: [number, number, number] = [PYRE.x, PYRE.z, .01]; col.circles.push(pyreCol)
 
   rimAll(root, 0xd8e8ff, 3, .22)
-  /** กันกล้องทะลุกำแพงปราสาทกับบ้าน: ถอยไม่ได้ก็ยกขึ้นแทน */
-  const clearCam = (cam: THREE.Vector3, at: THREE.Vector3, lift = 1) => {
-    const lim = CASTLE_Z + 1.4, L = cam.distanceTo(at)
-    if (cam.z < lim) { const k = THREE.MathUtils.clamp((lim - at.z) / (cam.z - at.z), 0, 1); cam.x = at.x + (cam.x - at.x) * k; cam.z = Math.max(lim, at.z + (cam.z - at.z) * k); cam.y = at.y + (cam.y - at.y) * (k + (1 - k) * lift); const h = Math.hypot(cam.x - at.x, cam.z - at.z); cam.y = Math.max(cam.y, at.y + Math.min(Math.sqrt(Math.max(0, L * L - h * h)), h * .45 + 1.3) * lift) }
-    // บ้านบังตัวเรา: เงยกล้องขึ้นข้ามหลังคาทีละนิดจนเห็นตัว
-    const dx = cam.x - at.x, dy = cam.y - at.y, dz = cam.z - at.z, h = Math.hypot(dx, dz) || .01, R = Math.hypot(h, dy), p0 = Math.atan2(dy, h), near = HOUSES.filter(q => Math.hypot(q[0] - at.x, q[1] - at.z) < R + 3.4)
-    if (!near.length) return
-    for (let p = p0; p < 1.4; p += .05) {
-      const c = Math.cos(p) * R / h, y = Math.sin(p) * R; let hit = false
-      for (let i = 2; i <= 14 && !hit; i++) { const k = i / 14, X = at.x + dx * c * k, Z = at.z + dz * c * k, Y = at.y + y * k; hit = Y < 5.2 && near.some(q => Math.hypot(q[0] - X, q[1] - Z) < 3.3) }
-      if (!hit || p + .05 >= 1.4) { cam.set(at.x + dx * c, at.y + y, at.z + dz * c); return }
-    }
-  }
   /** จุดนี้อยู่ในบ้านหรือกำแพงไหม (ไว้เลือกมุมกล้องคัตซีน) */
   const inside = (p: THREE.Vector3) => p.z < CASTLE_Z + .6 || (p.y < 4.5 && HOUSES.some(h => Math.hypot(h[0] - p.x, h[1] - p.z) < 3.1)) || (p.y < 2.6 && ([[dummy.position.x, dummy.position.z, .8], [-5.6, 6.4, 1.6], [F.x, F.z, 1.9], ...poles.map(q => [...q, .2])]).some(q => Math.hypot(q[0] - p.x, q[1] - p.z) < q[2]))
   /** สลับสภาพ: กลางวันสงบสุข / คืนที่ถูกเผา / ซากเมืองยามเช้า */
   const setState = (v: KingdomState) => { day.visible = v === 'day'; night.visible = v === 'siege'; wreck.visible = v !== 'day'; after.visible = v === 'ruins'; dummyCol[2] = v === 'day' ? .4 : .01; pyreCol[2] = v === 'ruins' ? 1.35 : .01; wreckMat.color.set(v === 'ruins' ? 0x9c8f8a : 0x5a4640); for (const m of paved) m.color.set(v === 'ruins' ? 0x9a94a0 : 0xffffff); winMat.emissiveIntensity = v === 'ruins' ? 0 : 1.6; wind.uBurn.value = v === 'day' ? 0 : v === 'siege' ? .55 : .93 }
   setState('day')
-  return { root, col, dummy, setState, pyre, after, clearCam, inside, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => (night.visible ? nightT : after.visible ? afterT : dayT).forEach(f => f(dt, t)) }
+  return { root, col, dummy, setState, pyre, after, inside, occlude: grove.occlude.bind(grove), tick: (dt: number, t: number) => (night.visible ? nightT : after.visible ? afterT : dayT).forEach(f => f(dt, t)) }
 }
 export type Kingdom = ReturnType<typeof buildKingdom>

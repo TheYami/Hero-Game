@@ -5,14 +5,14 @@ import { TOUCH_SVG as T } from './touch.ts'
 
 export type Screen = 'main' | 'sure' | 'keys' | 'pause' | 'pick'
 /** ศัตรูที่เลือกสู้ได้ในห้องทดสอบ */
-export type BoutId = 'fire' | 'ice' | 'shock' | 'slime' | 'king'
+export type BoutId = 'fire' | 'ice' | 'shock' | 'slime' | 'king' | 'keeper' | 'crow' | 'lantern'
 export interface Bout { id: BoutId; name: string; tint: string; mini: boolean; pic?: string }
 export interface MenuEnv {
   sfx: Sfx; /** ความคืบหน้าของเซฟ (ไม่มี = ยังไม่เคยเล่น) */ saved?: string; /** อยู่ในห้องทดสอบ */ dev: boolean; bouts: Bout[]
   /** กำลังสู้อยู่ในห้องทดสอบ */ fighting: () => boolean; canPause: () => boolean
   play: () => void; fresh: () => void; lab: () => void; quit: () => void; fight: (id?: BoutId) => void; camp: () => void
 }
-const KEYS: [string, string][] = [['W A S D', 'เดิน'], ['คลิกซ้าย', 'ฟัน'], ['Shift', 'กลิ้งหลบ'], ['Space', 'กระโดด'], ['Q E R', 'สกิลของอาวุธ'], ['1', 'ดื่มยา'], ['F', 'พัก คุย เปิด เก็บของ'], ['Tab', 'ล็อกเป้า'], ['M', 'แผนที่'], ['ลูกศร · คลิกขวาลาก', 'หมุนกล้อง'], ['ล้อเมาส์', 'ซูม'], ['Esc', 'หยุดเกม · ค้างเพื่อข้ามฉาก']]
+const KEYS: [string, string][] = [['W A S D', 'เดิน'], ['คลิกซ้าย', 'ฟัน'], ['Shift', 'กลิ้งหลบ'], ['Space', 'กระโดด'], ['Q E R', 'สกิลของอาวุธ'], ['1', 'ดื่มยา'], ['2 3 4', 'ระเบิด · ยาพลัง · หินกลับกองไฟ'], ['F', 'พัก คุย เปิด เก็บของ'], ['Tab', 'ล็อกเป้า'], ['M', 'แผนที่'], ['ลูกศร · คลิกขวาลาก', 'หมุนกล้อง'], ['ล้อเมาส์', 'ซูม'], ['Esc', 'หยุดเกม · ค้างเพื่อข้ามฉาก']]
 const FINGERS: [string, string][] = [[T.stick, 'เดิน'], [T.drag, 'หมุนกล้อง'], [T.pinch, 'ซูม'], [T.attack, 'ฟัน · ค้างฟันต่อเนื่อง'], [T.roll, 'กลิ้งหลบ'], [T.jump, 'กระโดด'], [T.heal, 'ดื่มยา'], [T.lock, 'ล็อกเป้า'], [T.map, 'แผนที่']]
 const VOLUME = 'hero3d-volume'
 

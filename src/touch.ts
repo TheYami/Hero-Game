@@ -77,7 +77,7 @@ export class Touch {
       if (f.kind === 'act' && !f.moved) { if (Math.hypot(x.clientX - f.x0, x.clientY - f.y0) < 16) return; f.moved = true; f.x = x.clientX; f.y = x.clientY; return }
       const o = f.kind === 'look' ? [...this.on.values()].find(q => q !== f && q.kind === 'look') : undefined
       if (o) look.zoom -= (Math.hypot(x.clientX - o.x, x.clientY - o.y) - Math.hypot(f.x - o.x, f.y - o.y)) * .035
-      else { const s = 760 / Math.max(480, innerWidth) * 1.7; look.dx += dx * s; look.dy += dy * s; look.manual = performance.now() }
+      else { const s = 760 / Math.max(480, innerWidth) * 1.7; look.dx += dx * s; look.dy += dy * s }
     }
     f.x = x.clientX; f.y = x.clientY
   }

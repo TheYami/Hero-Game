@@ -2,7 +2,7 @@
 // เพิ่มชุดใหม่ = เพิ่มหนึ่งรายการใน OUTFITS แล้วเรียก giveOutfit(id) ใน main.ts ตรงจุดที่อยากให้เจอ
 import * as THREE from 'three'
 
-export type OutfitId = 'wanderer' | 'shadow' | 'holy' | 'ember'
+export type OutfitId = 'wanderer' | 'shadow' | 'holy' | 'ember' | 'mist'
 type Ramp = [dark: number, light: number]
 /** ข้อมูลสีและของประดับ ใช้ได้กับทุกตัวละคร */
 export interface Dress {
@@ -16,7 +16,7 @@ export interface Dress {
   /** รอยแตกเรืองแสงบนเกราะ ตาเรืองแสง */
   cracks?: number; eyes?: number
   cape: { out: number; lining: number; len: number; tatter: number; edge?: number }
-  helm?: 'horns' | 'wings' | 'crown' | 'rags'
+  helm?: 'horns' | 'wings' | 'crown' | 'rags' | 'hat'
   /** เขม่าและรอยไหม้บนชุด 0..1 */
   burn?: number
 }
@@ -28,6 +28,7 @@ export const OUTFITS: Record<OutfitId, Outfit> = {
   shadow: { id: 'shadow', name: 'อัศวินเงา', steel: [0x2a2d3f, 0x8a93b8], plate: [0x1b1d2c, 0x59628a], cloth: [0x120c20, 0x43305f], trim: [0x3a3448, 0x8d86a6], leather: [0x17121a, 0x4a3f4c], metal: .45, rough: .45, accent: 0xa46bff, eyes: 0xb98aff, cape: { out: 0x3d2a6e, lining: 0x7a4fd0, len: 1, tatter: .55, edge: 0x5a2fb0 }, helm: 'crown' },
   holy: { id: 'holy', name: 'อัศวินศักดิ์สิทธิ์', steel: [0x8d9ab8, 0xffffff], plate: [0xb8821f, 0xffe79a], cloth: [0x173a8c, 0x5b9bff], trim: [0xc98a1c, 0xffeaa0], leather: [0x5b6aa0, 0xcfdcff], metal: .35, rough: .25, accent: 0xffe08a, eyes: 0x9fe0ff, cape: { out: 0x2f6be0, lining: 0xf4e6b0, len: .95, tatter: 0, edge: 0xffd76a }, helm: 'wings' },
   ember: { id: 'ember', name: 'อัศวินถ่านไฟ', steel: [0x241b17, 0x7a6257], plate: [0x17100e, 0x513f37], cloth: [0x3c0a04, 0xc4360f], trim: [0xa8590f, 0xffc45a], leather: [0x24120c, 0x6b3a22], metal: .45, rough: .4, accent: 0xff7a26, cracks: 0xff5a14, eyes: 0xffa03a, cape: { out: 0x5e1208, lining: 0xd8480f, len: 1.05, tatter: .4, edge: 0xff6a1a }, helm: 'horns' },
+  mist: { id: 'mist', name: 'นักล่าหมอก', steel: [0x2c3a44, 0xa8c0cc], plate: [0x1c2830, 0x5c7684], cloth: [0x14282e, 0x3f7478], trim: [0x6a5a34, 0xe0cc90], leather: [0x2a1c14, 0x7a5638], metal: .35, rough: .5, accent: 0x7ae8e0, eyes: 0x9afff0, cape: { out: 0x24464c, lining: 0x8a7a54, len: 1.08, tatter: .3, edge: 0x3a8a88 }, helm: 'hat' },
 }
 
 // ---------- สีเกราะ ----------
@@ -123,6 +124,11 @@ export function ornaments(o: Dress) {
       const t = new THREE.Mesh(new THREE.ConeGeometry(.03, h * .32, 4), glow); t.position.copy(base).addScaledVector(dir, h * .9); t.quaternion.copy(q); head.add(s, t)
     })
     const band = new THREE.Mesh(new THREE.TorusGeometry(.49, .045, 6, 32), dark); band.rotation.x = Math.PI / 2; band.position.set(0, .87, -.02); head.add(band)
+  }
+  if (o.helm === 'hat') { // หมวกปีกกว้างของนักล่า ปีกตกด้านหนึ่ง คาดเข็มขัดกับขนนก
+    const felt = new THREE.MeshStandardMaterial({ color: new THREE.Color(o.cloth[0]).lerp(new THREE.Color(o.cloth[1]), .45), roughness: .95, side: THREE.DoubleSide }), band = new THREE.MeshStandardMaterial({ color: o.leather[1], roughness: .8 }), g = new THREE.LatheGeometry([[0, 1.72], [.16, 1.68], [.3, 1.42], [.44, 1.08], [.52, .84], [.78, .79], [1.02, .74], [1.1, .72], [1.02, .7], [.5, .77]].map(p => new THREE.Vector2(p[0], p[1])), 40), p = g.attributes.position
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, z), e = Math.max(0, r - .55); p.setXYZ(i, x + Math.max(0, y - 1.2) * .3, y + e * (Math.abs(x) * .22 - Math.max(0, z) * .16), z - Math.max(0, y - 1.2) * .5) } g.computeVertexNormals()
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(.475, .52, .12, 32, 1, true), band), k = new THREE.Mesh(new THREE.BoxGeometry(.14, .13, .03), trim), f = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8).scale(.03, .36, .09), glow); b.position.y = .92; k.position.set(0, .92, .52); f.position.set(.5, 1.18, -.04); f.rotation.set(-.5, 0, -.35); head.add(new THREE.Mesh(g, felt), b, k, f)
   }
   const shoulder = () => {
     const s = new THREE.Group()

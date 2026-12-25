@@ -17,7 +17,7 @@ export const derive = (b: Build, g: Bonus = {}): Power => {
   return {
     hp: Math.round(100 + curve(n('vigor'), 8)) + (g.hp ?? 0), st: Math.round(100 + curve(n('stamina'), 5)) + (g.st ?? 0),
     atk: 1 + curve(n('power'), .05) + (g.atk ?? 0), skill: 1 + curve(n('spirit'), .06) + (g.skill ?? 0), cool: Math.max(.05, 1 - n('spirit') * .01 - (g.cool ?? 0)),
-    heal: Math.round(45 + curve(n('flame'), 4)) + (g.heal ?? 0), flasks: 3 + Math.min(4, Math.floor(n('flame') / 5)), def: g.def ?? 0, find: 1 + (g.find ?? 0),
+    heal: Math.round(45 + curve(n('flame'), 4)) + (g.heal ?? 0), flasks: 3 + Math.min(4, Math.floor(n('flame') / 5)) + (g.flask ?? 0), def: g.def ?? 0, find: 1 + (g.find ?? 0),
   }
 }
 /** แถวในหน้าอัพเลเวล · gives = ค่าที่เพิ่มเมื่ออัพ */
@@ -42,6 +42,10 @@ export const LEVEL_MAX = 1 + STAT_MAX * GROWTH.length / POINTS
 /** EXP ที่ต้องได้เพื่อขึ้นจากเลเวลนี้ไปเลเวลถัดไป */
 export const needOf = (level: number) => Math.round(120 * 1.15 ** (level - 1) / 5) * 5
 
+/** soul ที่ได้จากศัตรู ตาม EXP ของตัวนั้น */
+export const soulOf = (exp: number) => Math.max(1, Math.round(exp / 3))
+const EMBER = new THREE.Color(1.6, .75, .22), SOUL = new THREE.Color(.45, 1.15, 1.6)
+
 /** ถ่านไฟที่ลอยเข้าหาตัว และกองถ่านที่ทำตกไว้ตอนตาย */
 export class Cinders {
   root = new THREE.Group(); pile = new THREE.Group()
@@ -57,9 +61,9 @@ export class Cinders {
     }))
     this.pile.add(this.core, this.halo, this.beam); this.pile.visible = false; this.root.add(this.pile)
   }
-  /** ปล่อยถ่านไฟ n ดวงจากจุดนี้ ลอยเข้าหาผู้เล่น */
-  release(at: THREE.Vector3, n: number) {
-    for (let i = 0; i < n; i++) { const b = this.bits[this.next++ % this.bits.length]; b.t = -.25 - i * .03; b.dur = .55 + Math.random() * .25; b.from.set(at.x, at.y + .5, at.z); b.mid.set(at.x + (Math.random() - .5) * 2.6, 1.4 + Math.random() * 1.3, at.z + (Math.random() - .5) * 2.6); b.s.scale.setScalar(.2 + Math.random() * .16); b.s.position.copy(b.from); b.s.visible = true }
+  /** ปล่อยถ่านไฟ (หรือ soul สีฟ้า) n ดวงจากจุดนี้ ลอยเข้าหาผู้เล่น */
+  release(at: THREE.Vector3, n: number, soul = false) {
+    for (let i = 0; i < n; i++) { const b = this.bits[this.next++ % this.bits.length]; b.t = -.25 - i * .03; b.dur = .55 + Math.random() * .25; b.from.set(at.x, at.y + .5, at.z); b.mid.set(at.x + (Math.random() - .5) * 2.6, 1.4 + Math.random() * 1.3, at.z + (Math.random() - .5) * 2.6); b.s.scale.setScalar(.2 + Math.random() * .16); b.s.position.copy(b.from); b.s.material.color.copy(soul ? SOUL : EMBER); b.s.visible = true }
   }
   drop(at?: THREE.Vector3) { this.pile.visible = !!at; if (at) this.pile.position.set(at.x, 0, at.z) }
   update(dt: number, hero: THREE.Vector3) {

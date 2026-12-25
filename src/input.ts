@@ -1,9 +1,9 @@
 // คีย์บอร์ด เมาส์ และจอย รวมเป็นชุดเดียว
-export type Act = 'jump' | 'roll' | 'attack' | 'use' | 'heal' | 'lock' | 'skillQ' | 'skillE' | 'skillR'
-// F โต้ตอบ · Q E R สกิลของอาวุธ · 1 ดื่มยา · Tab ล็อกเป้า
-const KEYS: Record<string, Act> = { Space: 'jump', Enter: 'use', ShiftLeft: 'roll', ShiftRight: 'roll', KeyJ: 'attack', KeyF: 'use', Digit1: 'heal', Numpad1: 'heal', Tab: 'lock', KeyQ: 'skillQ', KeyE: 'skillE', KeyR: 'skillR' }
+export type Act = 'jump' | 'roll' | 'attack' | 'use' | 'heal' | 'lock' | 'skillQ' | 'skillE' | 'skillR' | 'bomb' | 'brew' | 'stone'
+// F โต้ตอบ · Q E R สกิลของอาวุธ · 1 ดื่มยา · 2 ระเบิด 3 ยาพลัง 4 หินกลับกองไฟ · Tab ล็อกเป้า
+const KEYS: Record<string, Act> = { Space: 'jump', Enter: 'use', ShiftLeft: 'roll', ShiftRight: 'roll', KeyJ: 'attack', KeyF: 'use', Digit1: 'heal', Numpad1: 'heal', Tab: 'lock', KeyQ: 'skillQ', KeyE: 'skillE', KeyR: 'skillR', Digit2: 'bomb', Numpad2: 'bomb', Digit3: 'brew', Numpad3: 'brew', Digit4: 'stone', Numpad4: 'stone' }
 // จอย: A กระโดด B กลิ้ง X ฟัน Y โต้ตอบ LB ยา LT/RT/RB สกิล Q/E/R R3 ล็อก
-const PAD: Partial<Record<number, Act>> = { 0: 'jump', 1: 'roll', 2: 'attack', 3: 'use', 4: 'heal', 6: 'skillQ', 7: 'skillE', 5: 'skillR', 11: 'lock' }
+const PAD: Partial<Record<number, Act>> = { 0: 'jump', 1: 'roll', 2: 'attack', 3: 'use', 4: 'heal', 6: 'skillQ', 7: 'skillE', 5: 'skillR', 11: 'lock', 14: 'bomb', 15: 'brew', 12: 'stone' }
 const down = new Set<string>(), pressed = new Map<Act, number>()
 // กันปุ่มค้าง: บางครั้งเบราว์เซอร์ไม่ส่ง keyup มา (โฟกัสหลุด เมนูเด้ง สลับภาษา)
 // ปุ่มที่กดล่าสุดจะส่งสัญญาณซ้ำเองตลอดที่ค้างอยู่ ถ้าเงียบไปแปลว่าปล่อยแล้ว
@@ -14,8 +14,8 @@ function unstick() {
   if (repeats && last && down.has(last) && performance.now() - lastAt > 1300) { down.delete(last); last = '' }
 }
 let padPrev: boolean[] = [], pad = { x: 0, y: 0, cx: 0, cy: 0 }
-/** การหมุนกล้องของผู้เล่น · manual = เวลาที่หมุนเองล่าสุด (กล้องอัตโนมัติจะหลบให้ช่วงนั้น) */
-export const look = { dx: 0, dy: 0, zoom: 0, manual: -1e9 }
+/** การหมุนกล้องและซูมของผู้เล่น สะสมไว้ให้ลูปหลักหยิบไปใช้ */
+export const look = { dx: 0, dy: 0, zoom: 0 }
 
 /** เล่นด้วยนิ้ว (touch.ts เป็นคนเขียนค่า): ทิศของจอย และปุ่มที่กดค้าง */
 export const finger = { on: false, x: 0, y: 0, held: new Set<Act>() }
@@ -45,7 +45,7 @@ export function bindInput(canvas: HTMLCanvasElement) {
     else if (e.button === 1) { pressed.set('lock', performance.now()); e.preventDefault() }
   })
   addEventListener('contextmenu', e => e.preventDefault())
-  addEventListener('mousemove', e => { if (e.buttons & 2) { look.dx += e.movementX; look.dy += e.movementY; look.manual = performance.now() } })
+  addEventListener('mousemove', e => { if (e.buttons & 2) { look.dx += e.movementX; look.dy += e.movementY } })
   canvas.addEventListener('wheel', e => { look.zoom += Math.sign(e.deltaY); e.preventDefault() }, { passive: false })
 }
 export function pollPad() {
@@ -78,6 +78,5 @@ export function moveVec() {
 export function camKeys() {
   const k = (c: string) => down.has(c) ? 1 : 0
   const x = k('ArrowRight') - k('ArrowLeft') + pad.cx, y = k('ArrowDown') - k('ArrowUp') + pad.cy
-  if (x || y) look.manual = performance.now()
   return { x, y }
 }

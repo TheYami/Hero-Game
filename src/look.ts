@@ -1,19 +1,38 @@
 // โทนภาพแบบเกาะลอยฟ้า: ขอบแสงรอบวัตถุ ท้องฟ้าดาว เปลวไฟ
 import * as THREE from 'three'
 
+/** มองทะลุสิ่งที่บัง: ส่วนของฉากที่อยู่ระหว่างกล้องกับตัวเราหายเป็นจุดตะแกรง กล้องจึงไม่ต้องขยับหนี (พื้นไม่หาย) */
+export const sight = { uEye: { value: new THREE.Vector3() }, uSee: { value: 0 } }
+export function seeThrough(s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }, floor = .7) {
+  Object.assign(s.uniforms, sight)
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSee;').replace('#include <project_vertex>', `#include <project_vertex>
+    vec4 seeP = vec4(transformed, 1.);
+    #ifdef USE_INSTANCING
+      seeP = instanceMatrix * seeP;
+    #endif
+    vSee = (modelMatrix * seeP).xyz;`)
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSee; uniform vec3 uEye; uniform float uSee;').replace('#include <color_fragment>', `#include <color_fragment>
+    if (uSee > .5 && vSee.y > ${floor.toFixed(2)}) {
+      vec3 seeA = uEye - cameraPosition, seeD = vSee - cameraPosition; float seeL = length(seeA); seeA /= seeL; float seeK = dot(seeD, seeA), seeR = length(seeD - seeA * seeK) / max(seeK, .01);
+      float gone = max(smoothstep(seeL * .98, seeL * .87, seeK) * smoothstep(.62, .4, seeR), smoothstep(seeL * .62, seeL * .45, seeK));
+      vec2 sp = mod(floor(gl_FragCoord.xy), 4.); if (mod(sp.x * 2. + sp.y * 3. + floor(sp.y * .5) * 5., 8.) / 8. < gone) discard;
+    }`)
+}
+
 /** ใส่แสงขอบ (rim light) ให้วัสดุมาตรฐาน ทำให้ตัวละครกับฉากลอยเด่นจากท้องฟ้า */
-export function addRim(m: THREE.Material, color = 0x8fb8ff, power = 3, strength = .55) {
+export function addRim(m: THREE.Material, color = 0x8fb8ff, power = 3, strength = .55, clear = false) {
   if (!(m instanceof THREE.MeshStandardMaterial) || m.userData.rim) return
   m.userData.rim = true
   m.onBeforeCompile = s => {
+    if (clear) seeThrough(s)
     s.uniforms.uRim = { value: new THREE.Color(color).multiplyScalar(strength) }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uRim;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += uRim * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), ${power.toFixed(1)});`)
   }
-  m.customProgramCacheKey = () => 'rim' + color + power + strength
+  m.customProgramCacheKey = () => 'rim' + color + power + strength + clear
 }
 export function rimAll(o: THREE.Object3D, color?: number, power?: number, strength?: number) {
-  o.traverse(c => { const m = (c as THREE.Mesh).material; if (m) (Array.isArray(m) ? m : [m]).forEach(x => addRim(x, color, power, strength)) })
+  o.traverse(c => { const m = (c as THREE.Mesh).material; if (m) (Array.isArray(m) ? m : [m]).forEach(x => addRim(x, color, power, strength, true)) })
 }
 
 const NOISE = `float h(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -28,12 +47,16 @@ export interface Mood {
   sun: number; sunDir: [number, number, number]; sunPower: number; hemiSky: number; hemiGround: number; hemi: number
   fog: number; /** ความหนาหมอก (ไม่ใส่ = บาง) */ dense?: number; cloudLit: number; cloudShade: number; env: number
 }
-export const MOODS: Record<'camp' | 'arena' | 'kingdom' | 'siege' | 'ruins' | 'forest', Mood> = {
+export const MOODS: Record<'camp' | 'arena' | 'kingdom' | 'siege' | 'ruins' | 'forest' | 'village' | 'villageDay' | 'moor' | 'moorDay', Mood> = {
   camp: { zenith: 0x070b2a, mid: 0x2b2468, horizon: 0x86559c, below: 0x372e6c, nebula: .8, stars: 1, sun: 0xb4c4ff, sunDir: [-14, 24, 12], sunPower: 1.45, hemiSky: 0x7f8cf0, hemiGround: 0x322c58, hemi: .85, fog: 0x443a80, cloudLit: 0x9a80c8, cloudShade: 0x4a3c86, env: .55 },
   arena: { zenith: 0x2b3f9c, mid: 0x8a6fd0, horizon: 0xffb27a, below: 0xe79a9a, nebula: .35, stars: .35, sun: 0xffdca8, sunDir: [-16, 19, -11], sunPower: 2.9, hemiSky: 0x98a4ff, hemiGround: 0x5a6a48, hemi: .85, fog: 0xb088b0, cloudLit: 0xffe0c4, cloudShade: 0x9a72b4, env: .55 },
   ruins: { zenith: 0x3c5488, mid: 0x9a94b4, horizon: 0xffc692, below: 0xc0a8a0, nebula: .08, stars: .12, sun: 0xffd09a, sunDir: [-16, 15, 9], sunPower: 2.5, hemiSky: 0xb0b8dc, hemiGround: 0x6a5a54, hemi: .95, fog: 0xc0aca8, cloudLit: 0xffe0c0, cloudShade: 0x9a88a0, env: .5 },
   kingdom: { zenith: 0x2a74d8, mid: 0x6cb4f2, horizon: 0xa8d4fa, below: 0x8cc0f0, nebula: .05, stars: 0, sun: 0xfff0d0, sunDir: [14, 22, 12], sunPower: 2.8, hemiSky: 0xb4d4ff, hemiGround: 0x7a8a58, hemi: 1.05, fog: 0xb8d8f8, cloudLit: 0xffffff, cloudShade: 0xa8c4e8, env: .6 },
   forest: { zenith: 0x123a5c, mid: 0x2f7f86, horizon: 0x9ce0b0, below: 0x4a9a88, nebula: .25, stars: .3, sun: 0xffe6b0, sunDir: [-13, 21, -9], sunPower: 2.5, hemiSky: 0x8ad8d8, hemiGround: 0x3f6a4a, hemi: 1.05, fog: 0x4f9a90, dense: .0175, cloudLit: 0xb8f0d8, cloudShade: 0x3f8a8a, env: .5 },
+  village: { zenith: 0x3a3858, mid: 0x5c5878, horizon: 0x8c86a4, below: 0x6a6484, nebula: .1, stars: 0, sun: 0xc0c0e0, sunDir: [-12, 22, 10], sunPower: 1.15, hemiSky: 0xa0a0c4, hemiGround: 0x4a4658, hemi: 1.15, fog: 0x7a7494, dense: .042, cloudLit: 0xa09abc, cloudShade: 0x5a5478, env: .42 },
+  villageDay: { zenith: 0x3a86dc, mid: 0x8cc4f0, horizon: 0xffe0b0, below: 0xa8d0e8, nebula: 0, stars: 0, sun: 0xffecc4, sunDir: [-13, 22, 11], sunPower: 2.2, hemiSky: 0xb4d0f4, hemiGround: 0x6a7a50, hemi: .85, fog: 0xc4dcec, cloudLit: 0xffffff, cloudShade: 0xb4c8e0, env: .55 },
+  moor: { zenith: 0x1c1c3c, mid: 0x3c3a60, horizon: 0x746c98, below: 0x4a4670, nebula: .15, stars: .1, sun: 0xb4c0f0, sunDir: [-12, 22, -10], sunPower: 1.35, hemiSky: 0x8c90c4, hemiGround: 0x3c3a50, hemi: 1.15, fog: 0x5a5680, dense: .036, cloudLit: 0x8a84b0, cloudShade: 0x3c3860, env: .4 },
+  moorDay: { zenith: 0x3c6cb0, mid: 0x9ab4d8, horizon: 0xffd8a0, below: 0xb0b8c0, nebula: 0, stars: 0, sun: 0xffe0ac, sunDir: [-13, 19, -10], sunPower: 2.6, hemiSky: 0xb4c8ec, hemiGround: 0x6a6a50, hemi: 1.05, fog: 0xb4bccc, dense: .0165, cloudLit: 0xffecd0, cloudShade: 0xa0a8c4, env: .5 },
   siege: { zenith: 0x0a0308, mid: 0x3c0c14, horizon: 0xe8441c, below: 0x5a1410, nebula: .5, stars: .1, sun: 0xff7a4a, sunDir: [-10, 18, -14], sunPower: 1.5, hemiSky: 0xb88a98, hemiGround: 0x4a2420, hemi: 1.15, fog: 0x5a1a18, cloudLit: 0xc04a2a, cloudShade: 0x2a0a10, env: .45 },
 }
 

@@ -11,14 +11,17 @@ type Step = number | (() => boolean)
 export type Script = Generator<Step, void, void>
 const words = new Intl.Segmenter('th', { granularity: 'grapheme' }), el = (id: string) => document.getElementById(id)!
 /** ชาวบ้านที่หนีมาหลบในป่า */
-const CAST = { baker: ['คนขายขนมปัง', 1], child: ['เด็กน้อย', 1.45], lumber: ['คนตัดไม้', .72], fisher: ['ยายชาวประมง', .9] } as const
+const CAST = { baker: ['คนขายขนมปัง', 1], child: ['เด็กน้อย', 1.45], lumber: ['คนตัดไม้', .72], fisher: ['ยายชาวประมง', .9], armsman: ['คนขายอาวุธ', .75], tailor: ['ช่างชุดเกราะ', 1.1], grocer: ['คนขายของชำ', 1.05], smith: ['ช่างตีบวก', .6], elder: ['ผู้ใหญ่บ้าน', .7], girl: ['เด็กหญิง', 1.5], farmer: ['ชาวไร่', .8] } as const
+/** คนที่อยู่ในป่า และคนในหมู่บ้านสายหมอก */
+export type WoodFolk = 'baker' | 'child' | 'lumber' | 'fisher'
+export const TOWNSFOLK = ['armsman', 'tailor', 'grocer', 'smith', 'elder', 'girl', 'farmer'] as const
 export type Villager = keyof typeof CAST
 export class Tale {
   on = false; shot?: Shot; /** กำลังกดข้าม */ skipping = false
   cast = {} as Record<Villager, Actor>; /** วางตัวชาวบ้านตามความคืบหน้า (เรียกหลังจบทุกฉาก) */ settle = () => {}
   private run?: Script; private wait: Step = 0; private end?: () => void; private line?: { p: HTMLElement; chars: string[]; n: number; voice: number; done: boolean }; private esc = 0; private down = false; private poke = false
-  constructor(private hero: Player, private sfx: Sfx, scene: THREE.Object3D) {
-    for (const k of Object.keys(CAST) as Villager[]) this.cast[k] = new Actor(makeFolk(k), FOLK[k].scale, { eye: 1.25, mood: FOLK[k].mood }).addTo(scene).show(false)
+  constructor(private hero: Player, private sfx: Sfx, scene: (v: Villager) => THREE.Object3D) {
+    for (const k of Object.keys(CAST) as Villager[]) this.cast[k] = new Actor(makeFolk(k), FOLK[k].scale, { eye: 1.25, mood: FOLK[k].mood }).addTo(scene(k)).show(false)
     // เงาจริงของโมเดลละเอียดต้องวาดซ้ำทุกด้านของแสงกองไฟ แพงมาก ใช้เงากลมบนพื้นแทน
     const disc = new THREE.CircleGeometry(.36, 24).rotateX(-Math.PI / 2), dark = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .32, depthWrite: false }); for (const a of Object.values(this.cast)) { a.root.traverse(o => { o.castShadow = false }); const s = new THREE.Mesh(disc, dark); s.position.y = .05; a.root.add(s) }
     addEventListener('keydown', e => { if (e.code === 'Escape') this.down = true }); addEventListener('keyup', e => { if (e.code === 'Escape') this.down = false }); addEventListener('blur', () => { this.down = false })
@@ -41,7 +44,7 @@ export class Tale {
   hush() { el('talk').classList.remove('on') }
   cut(p0: THREE.Vector3, l0: THREE.Vector3, p1 = p0, l1 = l0, dur = 1, fov = 45) { this.shot = { p0, p1, l0, l1, t: 0, dur, fov } }
   update(dt: number) {
-    for (const a of Object.values(this.cast)) if (a.root.visible) a.update(dt)
+    for (const a of Object.values(this.cast)) if (a.root.visible && a.root.parent!.visible) a.update(dt)
     if (!this.on) return
     const l = this.line, hit = tapped() || this.poke; this.poke = false
     if (l) {
